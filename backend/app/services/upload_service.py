@@ -269,3 +269,66 @@ def resolve_expense_bill_image_path(storage_key: str) -> Path:
     if not candidate.is_file():
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Bill image not found")
     return candidate
+
+
+# --- Visitor photos (user-requested) — Guard's live in-app camera
+# capture at entry / walk-in request time. Same local-disk pattern as
+# payment proofs, smaller cap since it's a single still frame. ---
+
+_MAX_VISITOR_PHOTO_BYTES = 3 * 1024 * 1024  # 3 MB
+_MAX_VISITOR_PHOTO_UPLOADS_PER_HOUR = 60  # a busy gate can log many visitors/hour
+
+
+def _visitor_photo_rate_key(guard_id: uuid.UUID) -> str:
+    return f"visitor_photo_upload:rate:{guard_id}"
+
+
+async def save_visitor_photo(file: UploadFile, guard_id: uuid.UUID) -> str:
+    """Validates the file is actually a JPEG or PNG (by signature) and
+    within the size limit, saves it to disk, and returns a storage key —
+    stored as VisitorLog.photo_key / VisitorWalkInRequest.photo_key, NOT
+    a fetchable URL (same reasoning as save_payment_proof)."""
+    r = get_redis()
+    attempts = await r.incr(_visitor_photo_rate_key(guard_id))
+    if attempts == 1:
+        await r.expire(_visitor_photo_rate_key(guard_id), _UPLOAD_RATE_WINDOW_SECONDS)
+    if attempts > _MAX_VISITOR_PHOTO_UPLOADS_PER_HOUR:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many photo uploads — try again in an hour"
+        )
+
+    contents = await file.read()
+    if len(contents) > _MAX_VISITOR_PHOTO_BYTES:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"File too large — max {_MAX_VISITOR_PHOTO_BYTES // (1024 * 1024)} MB",
+        )
+    if len(contents) == 0:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
+
+    detected = _detect_image_type(contents)
+    if detected is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Only JPEG or PNG images are accepted as a visitor photo"
+        )
+    _content_type, ext = detected
+
+    photo_dir = Path(settings.upload_dir) / "visitor_photos"
+    photo_dir.mkdir(parents=True, exist_ok=True)
+
+    filename = f"{uuid.uuid4()}{ext}"
+    (photo_dir / filename).write_bytes(contents)
+
+    return f"visitor_photos/{filename}"
+
+
+def resolve_visitor_photo_path(storage_key: str) -> Path:
+    """Same path-traversal-safe resolution as resolve_payment_proof_path,
+    scoped to visitor photo storage keys."""
+    base = Path(settings.upload_dir).resolve()
+    candidate = (base / storage_key).resolve()
+    if base not in candidate.parents and candidate != base:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Visitor photo not found")
+    if not candidate.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Visitor photo not found")
+    return candidate

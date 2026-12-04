@@ -54,20 +54,13 @@ class GuardVisitorOut(BaseModel):
     currently_inside: bool
 
 
-class WalkInRequestIn(BaseModel):
-    """Guard-initiated — no Resident pre-approval exists yet; the Guard
-    only has the flat number and the visitor's own stated name."""
-
-    house_number: str
-    visitor_name: str
-
-
 class WalkInRequestOut(BaseModel):
     id: uuid.UUID
     property_house_number: str
     visitor_name: str
     status: WalkInRequestStatus
     created_at: datetime
+    has_photo: bool = False
 
 
 class WalkInRespondIn(BaseModel):
@@ -96,5 +89,13 @@ class VisitorLogOut(BaseModel):
     entry_at: datetime | None
     exit_at: datetime | None
     notes: str | None
+    # has_photo tells the frontend whether to render a "view photo" link
+    # to GET /visitors/{visitor_id}/logs/{log_id}/photo — photo_key
+    # itself (a storage path) is never returned to a client.
+    has_photo: bool
+    entry_latitude: float | None
+    entry_longitude: float | None
+    exit_latitude: float | None
+    exit_longitude: float | None
 
     model_config = {"from_attributes": True}

@@ -105,7 +105,8 @@ async def is_currently_inside(db: AsyncSession, visitor_id: uuid.UUID) -> bool:
 
 
 async def guard_mark_entry(
-    db: AsyncSession, society_id: uuid.UUID, visitor_id: uuid.UUID, guard_id: uuid.UUID
+    db: AsyncSession, society_id: uuid.UUID, visitor_id: uuid.UUID, guard_id: uuid.UUID,
+    photo_key: str | None = None, latitude: float | None = None, longitude: float | None = None,
 ) -> Visitor:
     visitor = await get_visitor(db, society_id, visitor_id)
 
@@ -121,10 +122,20 @@ async def guard_mark_entry(
             )
         if await is_currently_inside(db, visitor.id):
             raise HTTPException(status.HTTP_409_CONFLICT, "Visitor is already marked as inside")
-        db.add(VisitorLog(visitor_id=visitor.id, guard_id=guard_id, entry_at=datetime.now(timezone.utc)))
+        db.add(
+            VisitorLog(
+                visitor_id=visitor.id, guard_id=guard_id, entry_at=datetime.now(timezone.utc),
+                photo_key=photo_key, entry_latitude=latitude, entry_longitude=longitude,
+            )
+        )
     else:
         await _transition(db, visitor, VisitorStatus.ENTERED)
-        db.add(VisitorLog(visitor_id=visitor.id, guard_id=guard_id, entry_at=datetime.now(timezone.utc)))
+        db.add(
+            VisitorLog(
+                visitor_id=visitor.id, guard_id=guard_id, entry_at=datetime.now(timezone.utc),
+                photo_key=photo_key, entry_latitude=latitude, entry_longitude=longitude,
+            )
+        )
 
     await notification_service.notify_visitor_entered(db, society_id, visitor.resident_id, visitor.visitor_name)
     await db.commit()
@@ -133,7 +144,8 @@ async def guard_mark_entry(
 
 
 async def guard_mark_exit(
-    db: AsyncSession, society_id: uuid.UUID, visitor_id: uuid.UUID, guard_id: uuid.UUID
+    db: AsyncSession, society_id: uuid.UUID, visitor_id: uuid.UUID, guard_id: uuid.UUID,
+    latitude: float | None = None, longitude: float | None = None,
 ) -> Visitor:
     visitor = await get_visitor(db, society_id, visitor_id)
 
@@ -142,14 +154,23 @@ async def guard_mark_exit(
         if log is None:
             raise HTTPException(status.HTTP_409_CONFLICT, "Visitor is not currently marked as inside")
         log.exit_at = datetime.now(timezone.utc)
+        log.exit_latitude = latitude
+        log.exit_longitude = longitude
     else:
         await _transition(db, visitor, VisitorStatus.EXITED)
         log = await _open_log(db, visitor.id)
         now = datetime.now(timezone.utc)
         if log is not None:
             log.exit_at = now
+            log.exit_latitude = latitude
+            log.exit_longitude = longitude
         else:
-            db.add(VisitorLog(visitor_id=visitor.id, guard_id=guard_id, exit_at=now))
+            db.add(
+                VisitorLog(
+                    visitor_id=visitor.id, guard_id=guard_id, exit_at=now,
+                    exit_latitude=latitude, exit_longitude=longitude,
+                )
+            )
 
     await db.commit()
     await db.refresh(visitor)
@@ -259,7 +280,8 @@ def walk_in_response_token(request_id: uuid.UUID, resident_id: uuid.UUID) -> str
 
 
 async def create_walk_in_request(
-    db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str
+    db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str,
+    photo_key: str | None = None, latitude: float | None = None, longitude: float | None = None,
 ) -> tuple[VisitorWalkInRequest, str, list[uuid.UUID]]:
     prop = (
         await db.execute(
@@ -284,6 +306,7 @@ async def create_walk_in_request(
     request = VisitorWalkInRequest(
         society_id=society_id, property_id=prop.id, guard_id=guard_id,
         visitor_name=visitor_name, status=WalkInRequestStatus.PENDING,
+        photo_key=photo_key, latitude=latitude, longitude=longitude,
     )
     db.add(request)
     await db.flush()
@@ -362,7 +385,14 @@ async def respond_to_walk_in_request(
         )
         db.add(visitor)
         await db.flush()
-        db.add(VisitorLog(visitor_id=visitor.id, guard_id=request.guard_id, entry_at=datetime.now(timezone.utc)))
+        # Carries over the photo/coordinates already captured at
+        # walk-in request time — the Guard isn't asked for them again.
+        db.add(
+            VisitorLog(
+                visitor_id=visitor.id, guard_id=request.guard_id, entry_at=datetime.now(timezone.utc),
+                photo_key=request.photo_key, entry_latitude=request.latitude, entry_longitude=request.longitude,
+            )
+        )
         request.resulting_visitor_id = visitor.id
 
     await db.commit()
@@ -420,3 +450,15 @@ async def _run_walk_in_notification_loop(
         if request is not None and request.status == WalkInRequestStatus.PENDING:
             request.status = WalkInRequestStatus.EXPIRED
             await db.commit()
+
+
+async def list_logs_for_visitor(db: AsyncSession, society_id: uuid.UUID, visitor_id: uuid.UUID) -> list[VisitorLog]:
+    """Every entry/exit visit for one Visitor, newest first — lets the
+    frontend show each visit's own photo/coordinates (ALL_TIME visitors
+    accumulate one row per visit)."""
+    await get_visitor(db, society_id, visitor_id)  # 404s if not in this society
+    return (
+        await db.execute(
+            select(VisitorLog).where(VisitorLog.visitor_id == visitor_id).order_by(VisitorLog.created_at.desc())
+        )
+    ).scalars().all()

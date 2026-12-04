@@ -12,6 +12,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -285,6 +286,17 @@ class VisitorLog(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         DateTime(timezone=True), nullable=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # User-requested: Guard takes the visitor's photo at entry (live
+    # in-app camera, not a file picker) and the Guard's own GPS at
+    # entry/exit — a passive record only, nothing here blocks marking
+    # entry/exit on a bad/missing GPS fix (see visitor_service). Per-log
+    # rather than per-Visitor because an ALL_TIME visitor accumulates one
+    # log row per visit — each visit gets its own photo/coordinates.
+    photo_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    entry_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    entry_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
 
 
 class VisitorWalkInRequest(Base, UUIDPKMixin, CreatedAtOnlyMixin):
@@ -316,6 +328,13 @@ class VisitorWalkInRequest(Base, UUIDPKMixin, CreatedAtOnlyMixin):
     resulting_visitor_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("visitors.id"), nullable=True
     )
+    # Captured at request time (the Guard already has the visitor in
+    # front of them while filling this form) — carried over onto the
+    # resulting VisitorLog if the Resident Allows (see
+    # visitor_service.respond_to_walk_in_request), not re-asked for.
+    photo_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
 
     __table_args__ = (
         ForeignKeyConstraint(

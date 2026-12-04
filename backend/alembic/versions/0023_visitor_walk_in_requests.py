@@ -48,7 +48,7 @@ def upgrade() -> None:
         sa.Column("resolved_by_resident_id", postgresql.UUID(as_uuid=True), nullable=True),
         sa.Column("resolved_at", sa.DateTime(timezone=True), nullable=True),
         sa.Column("resulting_visitor_id", postgresql.UUID(as_uuid=True), nullable=True),
-        sa.Column("created_at", sa.DateTime(timezone=True), nullable=False),
+        sa.Column("created_at", sa.DateTime(timezone=True), server_default=sa.text("now()"), nullable=False),
         sa.PrimaryKeyConstraint("id"),
         sa.ForeignKeyConstraint(["society_id"], ["societies.id"]),
         sa.ForeignKeyConstraint(
