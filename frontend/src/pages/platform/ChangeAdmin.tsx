@@ -9,6 +9,7 @@ import { Table } from "@/components/Table";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
+import { VoiceSearchInput } from "@/components/VoiceSearchInput";
 
 function formatDateTime(iso: string): string {
   return new Date(iso).toLocaleString("en-IN", { dateStyle: "medium", timeStyle: "short" });
@@ -190,10 +191,10 @@ export function ChangeAdmin() {
                   </select>
                 </div>
 
-                <Input
+                <VoiceSearchInput
                   label="Search by name, mobile, or flat/house number"
                   value={search}
-                  onChange={(e) => setSearch(e.target.value)}
+                  onChange={setSearch}
                   placeholder="e.g. Sharma, 98765..., or 12-A"
                 />
 
