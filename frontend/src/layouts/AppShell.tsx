@@ -10,6 +10,8 @@ import { Icon } from "@/components/Icon";
 import { RoleSwitcher } from "@/components/RoleSwitcher";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { OfflineQueueBanner } from "@/components/OfflineQueueBanner";
+import { PermissionsOnboardingModal } from "@/components/PermissionsOnboardingModal";
+import { VisitorAlarmOverlay } from "@/components/VisitorAlarmOverlay";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { NotificationBell } from "@/components/NotificationBell";
 
@@ -205,6 +207,8 @@ export function AppShell() {
       </nav>
 
       <OfflineQueueBanner />
+      <PermissionsOnboardingModal />
+      <VisitorAlarmOverlay />
     </div>
   );
 }

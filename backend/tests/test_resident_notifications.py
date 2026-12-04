@@ -14,7 +14,7 @@ from app.models.enums import (
     HouseType, LocationType, MaintenanceDueStatus, RelationshipType, Role, UserStatus,
 )
 from app.models.identity import Property, PropertyResident, SocietyLocation, User, UserRole
-from app.models.notifications import ResidentNotification
+from app.models.notifications import PushSubscription, ResidentNotification
 from app.models.payments import MaintenanceDue
 from app.services import notification_service
 from tests.conftest import auth_headers
@@ -231,3 +231,53 @@ async def test_non_resident_cannot_access_notifications(
 
     resp = await client.get("/api/v1/notifications/mine", headers=headers)
     assert resp.status_code == 403
+
+
+async def test_resident_can_subscribe_and_unsubscribe_push(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """push_subscriptions is generic (any logged-in role), but the
+    walk-in "bell" (user-requested) is the first real sender, so this
+    exercises it via a Resident."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop = await _seed_property(db_session, society_id)
+    resident = await _seed_resident(db_session, society_id, prop.id, "9400000001")
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+
+    body = {
+        "subscription": {"endpoint": "https://fcm.example/abc", "keys": {"p256dh": "x", "auth": "y"}},
+        "platform": "WEB",
+    }
+    resp = await client.post("/api/v1/notifications/push-subscriptions", json=body, headers=headers)
+    assert resp.status_code == 204
+
+    subscription = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.user_id == resident.id))
+    ).scalar_one()
+    assert subscription.revoked_at is None
+
+    resp = await client.post("/api/v1/notifications/push-subscriptions/unsubscribe", json=body, headers=headers)
+    assert resp.status_code == 204
+    await db_session.refresh(subscription)
+    assert subscription.revoked_at is not None
+
+
+async def test_resubscribing_the_same_device_unrevokes_instead_of_duplicating(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop = await _seed_property(db_session, society_id)
+    resident = await _seed_resident(db_session, society_id, prop.id, "9400000002")
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    body = {"subscription": {"endpoint": "https://fcm.example/same", "keys": {"p256dh": "x", "auth": "y"}}}
+
+    await client.post("/api/v1/notifications/push-subscriptions", json=body, headers=headers)
+    await client.post("/api/v1/notifications/push-subscriptions/unsubscribe", json=body, headers=headers)
+    resp = await client.post("/api/v1/notifications/push-subscriptions", json=body, headers=headers)
+    assert resp.status_code == 204
+
+    rows = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.user_id == resident.id))
+    ).scalars().all()
+    assert len(rows) == 1
+    assert rows[0].revoked_at is None

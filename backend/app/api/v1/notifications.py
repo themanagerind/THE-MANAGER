@@ -1,5 +1,6 @@
 """Resident notification endpoints — Phase 1 in-app notifications
 (user-requested)."""
+import json
 import uuid
 from typing import Annotated
 
@@ -7,13 +8,36 @@ from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
-from app.core.security import CurrentUser, require_role
+from app.core.security import CurrentUser, get_current_user, require_role
 from app.models.enums import Role
-from app.schemas.notification import ResidentNotificationOut, UnreadCountOut
+from app.schemas.notification import PushSubscribeIn, ResidentNotificationOut, UnreadCountOut
 from app.schemas.pagination import Page, Pagination, pagination_params
 from app.services import notification_service
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
+
+
+@router.post("/push-subscriptions", status_code=204)
+async def subscribe_push(
+    body: PushSubscribeIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(get_current_user)],
+) -> None:
+    """Any logged-in role may subscribe (push_subscriptions.user_id isn't
+    Resident-only) — the walk-in "bell" is the first real sender, but the
+    table was always meant to be generic (see models/notifications.py)."""
+    await notification_service.save_push_subscription(
+        db, current.user_id, json.dumps(body.subscription), body.platform
+    )
+
+
+@router.post("/push-subscriptions/unsubscribe", status_code=204)
+async def unsubscribe_push(
+    body: PushSubscribeIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(get_current_user)],
+) -> None:
+    await notification_service.revoke_push_subscription(db, current.user_id, json.dumps(body.subscription))
 
 
 @router.get("/mine", response_model=Page[ResidentNotificationOut])

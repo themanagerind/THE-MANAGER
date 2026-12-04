@@ -1,10 +1,11 @@
 import { useState } from "react";
 import { societiesApi, type SocietyReportOut } from "@/api/societies";
-import { reportsApi, type ManagerPerformanceOut } from "@/api/reports";
+import { reportsApi, type ManagerPerformanceOut, type ResidentWalletBalanceOut } from "@/api/reports";
 import { useQuery } from "@tanstack/react-query";
 import { Loader, EmptyState, ErrorState } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Table } from "@/components/Table";
+import { Button } from "@/components/Button";
 
 function StatTile({ label, value }: { label: string; value: string | number }) {
   return (
@@ -57,6 +58,7 @@ export function PlatformReports() {
               { header: "Residents", render: (r) => r.total_residents },
               { header: "Admin", render: (r) => r.admin_name ?? "—" },
               { header: "Admin mobile", render: (r) => r.admin_mobile ?? "—" },
+              { header: "Points added", render: (r) => `₹${r.total_points_added.toLocaleString("en-IN")}` },
             ]}
             rows={reportsQuery.data}
           />
@@ -103,6 +105,10 @@ function SocietyDetailReport({ societyId }: { societyId: string }) {
   const balanceQuery = useQuery({
     queryKey: ["platform", "society-detail", societyId, "balance"],
     queryFn: () => reportsApi.platformBalance(societyId).then((r) => r.data),
+  });
+  const walletSummaryQuery = useQuery({
+    queryKey: ["platform", "society-detail", societyId, "wallet-summary"],
+    queryFn: () => reportsApi.platformWalletSummary(societyId).then((r) => r.data),
   });
 
   return (
@@ -161,6 +167,23 @@ function SocietyDetailReport({ societyId }: { societyId: string }) {
       </section>
 
       <section className="space-y-3">
+        <h3 className="text-sm font-medium text-navy-muted">Wallet points</h3>
+        {walletSummaryQuery.isLoading && <Loader />}
+        {walletSummaryQuery.isError && (
+          <ErrorState message="Couldn't load the wallet report." onRetry={() => walletSummaryQuery.refetch()} />
+        )}
+        {walletSummaryQuery.data && (
+          <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+            <StatTile label="Points added (ever)" value={`₹${walletSummaryQuery.data.total_points_added.toLocaleString("en-IN")}`} />
+            <StatTile label="Points redeemed" value={`₹${walletSummaryQuery.data.total_points_redeemed.toLocaleString("en-IN")}`} />
+            <StatTile label="Current balance held" value={`₹${walletSummaryQuery.data.current_total_balance.toLocaleString("en-IN")}`} />
+          </div>
+        )}
+      </section>
+
+      <ResidentWalletBalances societyId={societyId} />
+
+      <section className="space-y-3">
         <h3 className="text-sm font-medium text-navy-muted">Manager Performance</h3>
         {managerQuery.isLoading && <Loader />}
         {managerQuery.isError && (
@@ -185,5 +208,56 @@ function SocietyDetailReport({ societyId }: { societyId: string }) {
         )}
       </section>
     </div>
+  );
+}
+
+function ResidentWalletBalances({ societyId }: { societyId: string }) {
+  const [page, setPage] = useState(0);
+  const pageSize = 20;
+
+  const query = useQuery({
+    queryKey: ["platform", "society-detail", societyId, "resident-wallets", page],
+    queryFn: () => reportsApi.platformResidentWallets(societyId, page * pageSize, pageSize).then((r) => r.data),
+  });
+
+  return (
+    <section className="space-y-3">
+      <h3 className="text-sm font-medium text-navy-muted">Resident wallet balances</h3>
+      {query.isLoading && <Loader />}
+      {query.isError && <ErrorState message="Couldn't load resident wallet balances." onRetry={() => query.refetch()} />}
+      {query.data && query.data.items.length === 0 && (
+        <EmptyState title="No wallet activity yet" description="A Resident appears here once a maintenance payment credits their wallet." />
+      )}
+      {query.data && query.data.items.length > 0 && (
+        <>
+          <Table<ResidentWalletBalanceOut>
+            keyFor={(r) => r.resident_id}
+            columns={[
+              { header: "Resident", render: (r) => r.full_name },
+              { header: "Mobile", render: (r) => r.mobile },
+              { header: "Balance", render: (r) => `₹${r.balance.toLocaleString("en-IN")}` },
+            ]}
+            rows={query.data.items}
+          />
+          <div className="flex items-center justify-between text-sm text-navy-muted">
+            <span>
+              {query.data.total === 0
+                ? "0 residents"
+                : `${page * pageSize + 1}–${Math.min((page + 1) * pageSize, query.data.total)} of ${query.data.total}`}
+            </span>
+            <div className="flex gap-2">
+              <Button variant="secondary" disabled={page === 0} onClick={() => setPage((p) => p - 1)}>Previous</Button>
+              <Button
+                variant="secondary"
+                disabled={(page + 1) * pageSize >= query.data.total}
+                onClick={() => setPage((p) => p + 1)}
+              >
+                Next
+              </Button>
+            </div>
+          </div>
+        </>
+      )}
+    </section>
   );
 }

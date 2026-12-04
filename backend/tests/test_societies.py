@@ -1086,6 +1086,7 @@ async def test_society_reports_summarizes_each_society(
     assert report_a["total_residents"] == 1
     assert report_a["admin_name"] == "Admin A"
     assert report_a["admin_mobile"] == "9a00000001"
+    assert report_a["total_points_added"] == 0
 
     report_b = body[str(two_societies_with_admins["b"]["society_id"])]
     assert report_b["total_flats"] == 0

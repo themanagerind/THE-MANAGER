@@ -156,3 +156,8 @@ class SocietyReportOut(BaseModel):
     total_residents: int
     admin_name: str | None
     admin_mobile: str | None
+    # User-requested: total wallet points ever credited to this society's
+    # residents (Section 15 — automatic, on an approved maintenance
+    # payment). Not a current balance — a resident may have since
+    # redeemed some of it.
+    total_points_added: float

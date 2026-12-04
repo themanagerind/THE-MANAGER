@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
+import { VoiceSearchInput } from "@/components/VoiceSearchInput";
 import { apiErrorMessage } from "@/components/States";
 import { societiesApi, type SocietyLocationOut, type SocietySearchResultOut } from "@/api/societies";
 import { residentsApi } from "@/api/residents";
@@ -326,10 +327,10 @@ export function Signup() {
                 ? "Search for your society by name."
                 : "Search for the society you'll administer by name."}
             </p>
-            <Input
+            <VoiceSearchInput
               label="Society name"
               value={query}
-              onChange={(e) => setQuery(e.target.value)}
+              onChange={setQuery}
               placeholder="Start typing your society's name..."
               autoFocus
             />

@@ -41,6 +41,12 @@ export default defineConfig({
         // login/logout (src/auth/AuthContext.tsx) so stale-while-revalidate
         // never shows one user's cached data to the next on a shared device.
         navigateFallback: "/index.html",
+        // User-requested push "bell": generateSW doesn't let us add our
+        // own event listeners into the service worker it generates, but
+        // it will prepend importScripts() calls for files we name here —
+        // public/push-sw.js adds the push/notificationclick handlers
+        // alongside Workbox's own precaching/routing in the same file.
+        importScripts: ["push-sw.js"],
         runtimeCaching: [
           {
             urlPattern: /^https:\/\/.*\/api\/v1\/(notices|amenities)(\?.*)?$/,

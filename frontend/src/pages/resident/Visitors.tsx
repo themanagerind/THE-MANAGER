@@ -43,7 +43,15 @@ export function ResidentVisitors() {
           columns={[
             { header: "Name", render: (v) => v.visitor_name },
             { header: "Visit date", render: (v) => new Date(v.visit_date).toLocaleDateString("en-IN") },
-            { header: "Status", render: (v) => <Badge status={v.status}>{v.status.replace("_", " ")}</Badge> },
+            {
+              header: "Status",
+              render: (v) => (
+                <div className="flex items-center gap-2">
+                  <Badge status={v.status}>{v.status.replace("_", " ")}</Badge>
+                  {v.approval_type === "ALL_TIME" && <Badge>Recurring</Badge>}
+                </div>
+              ),
+            },
             {
               header: "",
               render: (v) =>
@@ -92,13 +100,14 @@ function PreApproveModal({
   const [mobile, setMobile] = useState("");
   const [visitDate, setVisitDate] = useState(new Date().toISOString().slice(0, 10));
   const [purpose, setPurpose] = useState("");
+  const [approvalType, setApprovalType] = useState<"ONE_TIME" | "ALL_TIME">("ONE_TIME");
   const [error, setError] = useState<string | null>(null);
 
   const create = useMutation({
     mutationFn: () =>
       visitorsApi.preApprove({
         property_id: activePropertyId!, visitor_name: name, visitor_mobile: mobile || undefined,
-        visit_date: visitDate, purpose: purpose || undefined,
+        visit_date: visitDate, purpose: purpose || undefined, approval_type: approvalType,
       }),
     onSuccess,
     onError: (e) => setError(apiErrorMessage(e, "Couldn't pre-approve the visitor.")),
@@ -117,6 +126,35 @@ function PreApproveModal({
         <Input label="Mobile (optional)" value={mobile} onChange={(e) => setMobile(e.target.value)} />
         <Input label="Visit date" type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
         <Input label="Purpose (optional)" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
+        <div>
+          <label className="block text-sm text-navy-muted mb-1">Visit type</label>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setApprovalType("ONE_TIME")}
+              className={`flex-1 rounded border px-3 py-2 text-sm ${
+                approvalType === "ONE_TIME" ? "border-navy bg-navy/5 text-navy font-medium" : "border-line text-navy-muted"
+              }`}
+            >
+              One-time visit
+            </button>
+            <button
+              type="button"
+              onClick={() => setApprovalType("ALL_TIME")}
+              className={`flex-1 rounded border px-3 py-2 text-sm ${
+                approvalType === "ALL_TIME" ? "border-navy bg-navy/5 text-navy font-medium" : "border-line text-navy-muted"
+              }`}
+            >
+              Recurring (all-time)
+            </button>
+          </div>
+          {approvalType === "ALL_TIME" && (
+            <p className="mt-1 text-xs text-navy-muted">
+              For regular visitors like domestic help or a driver — security can let them in/out any number of
+              times without asking you again. Cancel anytime from this page.
+            </p>
+          )}
+        </div>
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex gap-2 justify-end">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>

@@ -12,6 +12,7 @@ from sqlalchemy import (
     CheckConstraint,
     Date,
     DateTime,
+    Float,
     ForeignKey,
     ForeignKeyConstraint,
     Index,
@@ -24,7 +25,14 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from app.models.enums import BookingStatus, ComplaintStatus, TodoStatus, VisitorStatus
+from app.models.enums import (
+    BookingStatus,
+    ComplaintStatus,
+    TodoStatus,
+    VisitorApprovalType,
+    VisitorStatus,
+    WalkInRequestStatus,
+)
 from app.models.mixins import CreatedAtOnlyMixin, TimestampMixin, UUIDPKMixin
 from app.models.pg_enum import pg_enum
 
@@ -234,6 +242,11 @@ class Visitor(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         default=VisitorStatus.PRE_APPROVED,
     )
     purpose: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    approval_type: Mapped[VisitorApprovalType] = mapped_column(
+        pg_enum(VisitorApprovalType, "visitor_approval_type_enum"),
+        nullable=False,
+        default=VisitorApprovalType.ONE_TIME,
+    )
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -273,6 +286,63 @@ class VisitorLog(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         DateTime(timezone=True), nullable=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+    # User-requested: Guard takes the visitor's photo at entry (live
+    # in-app camera, not a file picker) and the Guard's own GPS at
+    # entry/exit — a passive record only, nothing here blocks marking
+    # entry/exit on a bad/missing GPS fix (see visitor_service). Per-log
+    # rather than per-Visitor because an ALL_TIME visitor accumulates one
+    # log row per visit — each visit gets its own photo/coordinates.
+    photo_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    entry_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    entry_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    exit_longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+
+class VisitorWalkInRequest(Base, UUIDPKMixin, CreatedAtOnlyMixin):
+    """User-requested: a Guard-initiated walk-in, with no Resident
+    pre-approval — the Guard only knows a flat number + the visitor's own
+    name, not which specific Resident account to attribute it to (a flat
+    can have more than one active Owner/Tenant), so unlike Visitor this
+    has no resident_id until a Resident actually responds."""
+
+    __tablename__ = "visitor_walk_in_requests"
+
+    society_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("societies.id"), nullable=False
+    )
+    property_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    guard_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    visitor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    status: Mapped[WalkInRequestStatus] = mapped_column(
+        pg_enum(WalkInRequestStatus, "walk_in_request_status_enum"),
+        nullable=False,
+        default=WalkInRequestStatus.PENDING,
+    )
+    resolved_by_resident_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resulting_visitor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("visitors.id"), nullable=True
+    )
+    # Captured at request time (the Guard already has the visitor in
+    # front of them while filling this form) — carried over onto the
+    # resulting VisitorLog if the Resident Allows (see
+    # visitor_service.respond_to_walk_in_request), not re-asked for.
+    photo_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["society_id", "property_id"],
+            ["properties.society_id", "properties.id"],
+            name="fk_walk_in_requests_society_property",
+        ),
+    )
 
 
 class Notice(Base, UUIDPKMixin, TimestampMixin):

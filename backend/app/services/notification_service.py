@@ -11,9 +11,9 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import MaintenanceDueStatus, NotificationType
+from app.models.enums import MaintenanceDueStatus, NotificationType, SubscriptionPlatform
 from app.models.identity import PropertyResident
-from app.models.notifications import ResidentNotification
+from app.models.notifications import PushSubscription, ResidentNotification
 from app.models.payments import MaintenanceDue
 
 
@@ -83,6 +83,73 @@ async def generate_overdue_notifications(db: AsyncSession) -> int:
 
     await db.commit()
     return created
+
+
+async def notify_visitor_entered(
+    db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, visitor_name: str
+) -> None:
+    """User-requested: Resident gets an in-app notification the moment
+    the Guard marks their (pre-approved or all-time) visitor's entry.
+    Caller (visitor_service) commits — this only adds the row, same
+    division of responsibility as generate_overdue_notifications's own
+    commit happening in its caller context... except that one commits
+    itself since it's a standalone batch job; here the entry/exit
+    mutation and this notification belong in the same transaction, so no
+    commit here."""
+    db.add(
+        ResidentNotification(
+            society_id=society_id,
+            resident_id=resident_id,
+            type=NotificationType.VISITOR_ENTERED,
+            title="Visitor arrived",
+            message=f"{visitor_name} has arrived at the gate.",
+            related_due_id=None,
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+
+
+async def save_push_subscription(
+    db: AsyncSession, user_id: uuid.UUID, subscription_data: str, platform: SubscriptionPlatform
+) -> PushSubscription:
+    """Idempotent — re-subscribing the same device (e.g. after the
+    browser silently refreshed its push endpoint, or the Resident just
+    un-revoked by granting permission again) un-revokes the existing row
+    instead of erroring on ux_push_subscriptions_active."""
+    existing = (
+        await db.execute(
+            select(PushSubscription).where(
+                PushSubscription.user_id == user_id,
+                PushSubscription.subscription_data == subscription_data,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        existing.revoked_at = None
+        await db.commit()
+        await db.refresh(existing)
+        return existing
+
+    subscription = PushSubscription(
+        user_id=user_id, subscription_data=subscription_data, platform=platform,
+        created_at=datetime.now(timezone.utc),
+    )
+    db.add(subscription)
+    await db.commit()
+    await db.refresh(subscription)
+    return subscription
+
+
+async def revoke_push_subscription(db: AsyncSession, user_id: uuid.UUID, subscription_data: str) -> None:
+    await db.execute(
+        update(PushSubscription)
+        .where(
+            PushSubscription.user_id == user_id,
+            PushSubscription.subscription_data == subscription_data,
+        )
+        .values(revoked_at=datetime.now(timezone.utc))
+    )
+    await db.commit()
 
 
 async def list_my_notifications(

@@ -69,10 +69,14 @@ class Settings(BaseSettings):
     # soon as SMS delivery works.
     show_otp_on_screen: bool = False
 
-    # Push notifications (Section 1 / Section 30 — push_subscriptions)
+    # Push notifications (Section 1 / Section 30 — push_subscriptions).
+    # web_push_vapid_claims_sub is the "mailto:" contact VAPID requires
+    # in every push's JWT claims (push services use it to reach us if a
+    # subscription is being abused) — not a secret, has a safe fallback.
     fcm_server_key: str | None = None
     web_push_vapid_public_key: str | None = None
     web_push_vapid_private_key: str | None = None
+    web_push_vapid_claims_sub: str = "mailto:admin@example.com"
 
     # Shared secret for the (future, separately-built) Ecom store's
     # backend to call POST /wallet-redemptions/verify — a service-to-

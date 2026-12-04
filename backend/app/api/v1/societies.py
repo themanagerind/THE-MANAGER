@@ -144,6 +144,7 @@ async def list_reports(
             total_residents=r["total_residents"],
             admin_name=r["admin_name"],
             admin_mobile=r["admin_mobile"],
+            total_points_added=r["total_points_added"],
         )
         for r in reports
     ]

@@ -1,10 +1,11 @@
 """Visitor schemas — Section 18, transitions per Section 49.13."""
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
-from app.models.enums import VisitorStatus
+from app.models.enums import VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 
 
 class VisitorPreApproveIn(BaseModel):
@@ -13,6 +14,10 @@ class VisitorPreApproveIn(BaseModel):
     visitor_mobile: str | None = None
     visit_date: date
     purpose: str | None = None
+    # ONE_TIME (default): the usual single-visit flow. ALL_TIME
+    # (user-requested): for a recurring visitor (domestic help, driver) —
+    # approved once, Guard can mark entry/exit repeatedly after this.
+    approval_type: VisitorApprovalType = VisitorApprovalType.ONE_TIME
 
 
 class VisitorOut(BaseModel):
@@ -25,6 +30,7 @@ class VisitorOut(BaseModel):
     visit_date: date
     status: VisitorStatus
     purpose: str | None
+    approval_type: VisitorApprovalType
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -40,6 +46,40 @@ class GuardVisitorOut(BaseModel):
     visitor_mobile: str | None
     visit_date: date
     status: VisitorStatus
+    approval_type: VisitorApprovalType
+    # For ALL_TIME visitors, status never changes from PRE_APPROVED/
+    # EXPECTED, so the Guard UI can't tell entry/exit eligibility from
+    # status alone the way it can for ONE_TIME — this is the derived
+    # "is there an open (unexited) VisitorLog right now" flag instead.
+    currently_inside: bool
+
+
+class WalkInRequestOut(BaseModel):
+    id: uuid.UUID
+    property_house_number: str
+    visitor_name: str
+    status: WalkInRequestStatus
+    created_at: datetime
+    has_photo: bool = False
+
+
+class WalkInRespondIn(BaseModel):
+    """Authenticated path — resident_id comes from the Resident's own JWT,
+    not this body."""
+
+    decision: Literal["ALLOW", "DENY"]
+
+
+class WalkInRespondViaTokenIn(BaseModel):
+    """Unauthenticated path — used by a push notification's action button
+    or the in-app alarm popup fed by it, neither of which carries a JWT.
+    Authorization instead comes from `token`, the per-request-per-resident
+    HMAC the Resident's own push payload already included (see
+    visitor_service.walk_in_response_token)."""
+
+    resident_id: uuid.UUID
+    decision: Literal["ALLOW", "DENY"]
+    token: str
 
 
 class VisitorLogOut(BaseModel):
@@ -49,5 +89,13 @@ class VisitorLogOut(BaseModel):
     entry_at: datetime | None
     exit_at: datetime | None
     notes: str | None
+    # has_photo tells the frontend whether to render a "view photo" link
+    # to GET /visitors/{visitor_id}/logs/{log_id}/photo — photo_key
+    # itself (a storage path) is never returned to a client.
+    has_photo: bool
+    entry_latitude: float | None
+    entry_longitude: float | None
+    exit_latitude: float | None
+    exit_longitude: float | None
 
     model_config = {"from_attributes": True}

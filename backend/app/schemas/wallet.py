@@ -39,3 +39,22 @@ class RedemptionVerifyOut(BaseModel):
     # precision-bug class best avoided entirely rather than guarded against.
     amount_paise: int
     used_at: datetime
+
+
+class WalletSummaryOut(BaseModel):
+    """User-requested — Admin's own society, or Platform Owner's chosen
+    one. total_points_added is cumulative-ever (Section 15, credited on
+    an approved maintenance payment), not a current balance; a resident
+    may have since redeemed some of it. current_total_balance is what
+    this society's Residents are still holding right now."""
+
+    total_points_added: float
+    total_points_redeemed: float
+    current_total_balance: float
+
+
+class ResidentWalletBalanceOut(BaseModel):
+    resident_id: uuid.UUID
+    full_name: str
+    mobile: str
+    balance: float

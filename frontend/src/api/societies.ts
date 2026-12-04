@@ -65,6 +65,9 @@ export interface SocietyReportOut {
   total_residents: number;
   admin_name: string | null;
   admin_mobile: string | null;
+  /** User-requested: cumulative-ever wallet points credited to this
+   * society's Residents (not a current balance — some may be redeemed). */
+  total_points_added: number;
 }
 
 export interface SocietyUpdateInput {
