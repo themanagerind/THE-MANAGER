@@ -58,6 +58,12 @@ class InMemoryRedis:
                 count += 1
         return count
 
+    async def getdel(self, name: str) -> str | None:
+        self._purge_expired(name)
+        value = self._data.pop(name, None)
+        self._expiries.pop(name, None)
+        return value
+
     async def exists(self, *names: str) -> int:
         count = 0
         for name in names:
@@ -136,6 +142,9 @@ class ResilientRedisProxy:
 
     async def delete(self, *args, **kwargs):
         return await self._execute("delete", *args, **kwargs)
+
+    async def getdel(self, *args, **kwargs):
+        return await self._execute("getdel", *args, **kwargs)
 
     async def exists(self, *args, **kwargs):
         return await self._execute("exists", *args, **kwargs)
