@@ -6,32 +6,26 @@ import { Badge } from "@/components/Badge";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { WalkInVisitorModal } from "@/components/WalkInVisitorModal";
+import { MarkEntryModal } from "@/components/MarkEntryModal";
 
 const QUERY_KEY = ["guard", "visitors"];
 
 /** Security Guard's gate view — Section 21 data boundary: only what's
  * needed to let someone in/out (house number, visitor name/mobile, visit
- * date, status), never resident/payment/wallet data. Entry is only valid
- * from PRE_APPROVED/EXPECTED, exit only from ENTERED — the backend
- * enforces this (409 otherwise); the buttons here just hide the action
- * once it's no longer valid instead of letting the Guard hit that 409. */
+ * date, status), never resident/payment/wallet data. Entry/exit
+ * eligibility reads currently_inside (not status alone) because an
+ * ALL_TIME (recurring) visitor's status never leaves PRE_APPROVED/
+ * EXPECTED — the backend enforces the real rule (409 otherwise); these
+ * just hide a button once it's no longer valid. */
 export function GuardVisitors() {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
   const [walkInOpen, setWalkInOpen] = useState(false);
+  const [entryTarget, setEntryTarget] = useState<GuardVisitorOut | null>(null);
 
   const visitorsQuery = useQuery({
     queryKey: QUERY_KEY,
     queryFn: () => visitorsApi.guardView().then((r) => r.data),
-  });
-
-  const markEntry = useMutation({
-    mutationFn: (id: string) => visitorsApi.markEntry(id),
-    onSuccess: () => {
-      setActionError(null);
-      void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
-    },
-    onError: (e) => setActionError(apiErrorMessage(e, "Couldn't mark entry.")),
   });
 
   const markExit = useMutation({
@@ -62,6 +56,15 @@ export function GuardVisitors() {
         }}
       />
 
+      <MarkEntryModal
+        visitor={entryTarget}
+        onClose={() => setEntryTarget(null)}
+        onSuccess={() => {
+          setActionError(null);
+          void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+        }}
+      />
+
       {visitorsQuery.isLoading && <Loader />}
       {visitorsQuery.isError && (
         <ErrorState message="Couldn't load visitors." onRetry={() => visitorsQuery.refetch()} />
@@ -78,20 +81,20 @@ export function GuardVisitors() {
             { header: "Visitor", render: (v) => v.visitor_name },
             { header: "Mobile", render: (v) => v.visitor_mobile ?? "—" },
             { header: "Visit date", render: (v) => new Date(v.visit_date).toLocaleDateString("en-IN") },
-            { header: "Status", render: (v) => <Badge status={v.status}>{v.status.replace("_", " ")}</Badge> },
+            {
+              header: "Status",
+              render: (v) => (
+                <div className="flex items-center gap-2">
+                  <Badge status={v.status}>{v.status.replace("_", " ")}</Badge>
+                  {v.approval_type === "ALL_TIME" && <Badge>Recurring</Badge>}
+                </div>
+              ),
+            },
             {
               header: "",
               render: (v) => (
                 <div className="flex justify-end">
-                  {(v.status === "PRE_APPROVED" || v.status === "EXPECTED") && (
-                    <Button
-                      loading={markEntry.isPending && markEntry.variables === v.id}
-                      onClick={() => markEntry.mutate(v.id)}
-                    >
-                      Mark entry
-                    </Button>
-                  )}
-                  {v.status === "ENTERED" && (
+                  {v.currently_inside ? (
                     <Button
                       variant="secondary"
                       loading={markExit.isPending && markExit.variables === v.id}
@@ -99,6 +102,10 @@ export function GuardVisitors() {
                     >
                       Mark exit
                     </Button>
+                  ) : (
+                    (v.status === "PRE_APPROVED" || v.status === "EXPECTED") && (
+                      <Button onClick={() => setEntryTarget(v)}>Mark entry</Button>
+                    )
                   )}
                 </div>
               ),
