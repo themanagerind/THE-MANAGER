@@ -27,7 +27,9 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
  * More report sections get added here as they come up — this is meant
  * to stay the one place they live.
  */
-export function ReportsPage({ showRatingSection }: { showRatingSection: boolean }) {
+export function ReportsPage({
+  showRatingSection, showWalletSection = false,
+}: { showRatingSection: boolean; showWalletSection?: boolean }) {
   const maintenanceQuery = useQuery({
     queryKey: ["reports", "maintenance-summary"],
     queryFn: () => reportsApi.maintenanceSummary().then((r) => r.data),
@@ -35,6 +37,11 @@ export function ReportsPage({ showRatingSection }: { showRatingSection: boolean 
   const managerQuery = useQuery({
     queryKey: ["reports", "manager-performance"],
     queryFn: () => reportsApi.managerPerformance().then((r) => r.data),
+  });
+  const walletQuery = useQuery({
+    queryKey: ["reports", "wallet-summary"],
+    queryFn: () => reportsApi.walletSummary().then((r) => r.data),
+    enabled: showWalletSection,
   });
 
   return (
@@ -86,6 +93,23 @@ export function ReportsPage({ showRatingSection }: { showRatingSection: boolean 
           />
         )}
       </section>
+
+      {showWalletSection && (
+        <section className="space-y-3">
+          <h2 className="text-sm font-medium text-navy-muted">Wallet points</h2>
+          {walletQuery.isLoading && <Loader />}
+          {walletQuery.isError && (
+            <ErrorState message="Couldn't load the wallet report." onRetry={() => walletQuery.refetch()} />
+          )}
+          {walletQuery.data && (
+            <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
+              <StatTile label="Points added (ever)" value={`₹${walletQuery.data.total_points_added.toLocaleString("en-IN")}`} />
+              <StatTile label="Points redeemed" value={`₹${walletQuery.data.total_points_redeemed.toLocaleString("en-IN")}`} />
+              <StatTile label="Current balance held" value={`₹${walletQuery.data.current_total_balance.toLocaleString("en-IN")}`} />
+            </div>
+          )}
+        </section>
+      )}
 
       {showRatingSection && <RateableComplaints />}
     </div>

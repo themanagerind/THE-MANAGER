@@ -13,8 +13,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis_client import get_redis
-from app.models.enums import HouseType, LocationType, Role, SocietyStatus, UserStatus
+from app.models.enums import HouseType, LocationType, Role, SocietyStatus, UserStatus, WalletTxnType
 from app.models.identity import Property, PropertyResident, Society, SocietyLocation, User, UserRole
+from app.models.payments import Wallet, WalletTransaction
 from app.schemas.property import (
     BungalowStructureIn,
     FlatsStructureIn,
@@ -481,6 +482,22 @@ async def list_society_reports(db: AsyncSession) -> list[dict]:
     for society_id, full_name, mobile, admin_status in admin_rows:
         admins_by_society.setdefault(society_id, []).append((full_name, mobile, admin_status))
 
+    # User-requested: how many wallet points (Section 15 — credited
+    # automatically on an approved maintenance payment) has each society's
+    # residents earned in total. Wallet/WalletTransaction carry no
+    # society_id of their own, so this joins through User.society_id.
+    points_added_rows = (
+        await db.execute(
+            select(User.society_id, func.coalesce(func.sum(WalletTransaction.amount), 0))
+            .select_from(WalletTransaction)
+            .join(Wallet, Wallet.id == WalletTransaction.wallet_id)
+            .join(User, User.id == Wallet.resident_id)
+            .where(WalletTransaction.transaction_type == WalletTxnType.MAINTENANCE_CREDIT)
+            .group_by(User.society_id)
+        )
+    ).all()
+    points_added_by_society = dict(points_added_rows)
+
     reports = []
     for society in societies:
         admins = admins_by_society.get(society.id, [])
@@ -495,6 +512,7 @@ async def list_society_reports(db: AsyncSession) -> list[dict]:
             "total_residents": residents_by_society.get(society.id, 0),
             "admin_name": ", ".join(a[0] for a in shown) or None,
             "admin_mobile": ", ".join(a[1] for a in shown) or None,
+            "total_points_added": float(points_added_by_society.get(society.id, 0)),
         })
     return reports
 

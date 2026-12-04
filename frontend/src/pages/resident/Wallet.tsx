@@ -65,7 +65,15 @@ export function ResidentWallet() {
           <Table<RedemptionCodeOut>
             keyFor={(r) => r.id}
             columns={[
-              { header: "Code", render: (r) => <span className="font-mono font-medium">{r.code}</span> },
+              {
+                header: "Code",
+                render: (r) => (
+                  <div className="flex items-center gap-2">
+                    <span className="font-mono font-medium">{r.code}</span>
+                    {!r.is_used && <CopyCodeButton code={r.code} compact />}
+                  </div>
+                ),
+              },
               { header: "Amount", render: (r) => `₹${r.amount.toLocaleString("en-IN")}` },
               { header: "Status", render: (r) => <Badge status={r.is_used ? "USED" : "ACTIVE"}>{r.is_used ? "Used" : "Active"}</Badge> },
               { header: "Created", render: (r) => new Date(r.created_at).toLocaleDateString("en-IN") },
@@ -98,7 +106,8 @@ export function ResidentWallet() {
             <p className="text-center text-2xl font-mono font-semibold text-navy border border-line rounded py-4">
               {justRedeemed.code}
             </p>
-            <div className="flex justify-end">
+            <div className="flex justify-end gap-2">
+              <CopyCodeButton code={justRedeemed.code} />
               <Button onClick={() => setJustRedeemed(null)}>Done</Button>
             </div>
           </div>
@@ -146,5 +155,26 @@ function RedeemModal({
         </div>
       </div>
     </Modal>
+  );
+}
+
+function CopyCodeButton({ code, compact }: { code: string; compact?: boolean }) {
+  const [copied, setCopied] = useState(false);
+
+  async function handleCopy() {
+    try {
+      await navigator.clipboard.writeText(code);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      // Clipboard API unavailable (e.g. insecure context) — the code is
+      // already visible on screen to copy by hand.
+    }
+  }
+
+  return (
+    <Button variant="secondary" onClick={handleCopy} className={compact ? "px-2 py-1 text-xs" : undefined}>
+      {copied ? "Copied!" : "Copy"}
+    </Button>
   );
 }

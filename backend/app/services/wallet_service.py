@@ -283,3 +283,65 @@ async def list_redemption_codes(
         )
     ).scalars().all()
     return rows, total
+
+
+async def society_wallet_summary(db: AsyncSession, society_id: uuid.UUID) -> dict:
+    """User-requested — an Admin's own society, or a Platform Owner's
+    chosen one. Wallet/WalletTransaction carry no society_id of their
+    own (see society_service.list_society_reports' same join), so this
+    joins through User.society_id."""
+    added = (
+        await db.execute(
+            select(func.coalesce(func.sum(WalletTransaction.amount), 0))
+            .select_from(WalletTransaction)
+            .join(Wallet, Wallet.id == WalletTransaction.wallet_id)
+            .join(User, User.id == Wallet.resident_id)
+            .where(User.society_id == society_id, WalletTransaction.transaction_type == WalletTxnType.MAINTENANCE_CREDIT)
+        )
+    ).scalar_one()
+    redeemed = (
+        await db.execute(
+            select(func.coalesce(func.sum(-WalletTransaction.amount), 0))
+            .select_from(WalletTransaction)
+            .join(Wallet, Wallet.id == WalletTransaction.wallet_id)
+            .join(User, User.id == Wallet.resident_id)
+            .where(User.society_id == society_id, WalletTransaction.transaction_type == WalletTxnType.REDEMPTION)
+        )
+    ).scalar_one()
+    current_balance = (
+        await db.execute(
+            select(func.coalesce(func.sum(Wallet.balance), 0))
+            .select_from(Wallet)
+            .join(User, User.id == Wallet.resident_id)
+            .where(User.society_id == society_id)
+        )
+    ).scalar_one()
+    return {
+        "total_points_added": float(added),
+        "total_points_redeemed": float(redeemed),
+        "current_total_balance": float(current_balance),
+    }
+
+
+async def list_resident_wallet_balances(
+    db: AsyncSession, society_id: uuid.UUID, skip: int = 0, limit: int = 20
+) -> tuple[list[tuple[uuid.UUID, str, str, float]], int]:
+    """Platform Owner's per-resident drill-down (user-requested) — every
+    Resident in this society with a wallet, newest-wallet-first isn't
+    meaningful here, so ordered by balance descending instead. A
+    Resident with no wallet activity yet has no Wallet row at all
+    (get_or_create_wallet only creates one lazily) and simply doesn't
+    appear — equivalent to a zero balance."""
+    base_query = (
+        select(User.id, User.full_name, User.mobile, Wallet.balance)
+        .select_from(Wallet)
+        .join(User, User.id == Wallet.resident_id)
+        .where(User.society_id == society_id)
+    )
+    total = (
+        await db.execute(select(func.count()).select_from(base_query.subquery()))
+    ).scalar_one()
+    rows = (
+        await db.execute(base_query.order_by(Wallet.balance.desc()).offset(skip).limit(limit))
+    ).all()
+    return rows, total

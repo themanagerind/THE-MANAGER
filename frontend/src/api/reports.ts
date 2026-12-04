@@ -57,10 +57,35 @@ export interface SocietyPeopleOverviewOut {
   resident_count: number;
 }
 
+/** User-requested — an Admin's own society, or a Platform Owner's
+ * chosen one. total_points_added is cumulative-ever (credited on an
+ * approved maintenance payment), not a current balance. */
+export interface WalletSummaryOut {
+  total_points_added: number;
+  total_points_redeemed: number;
+  current_total_balance: number;
+}
+
+export interface ResidentWalletBalanceOut {
+  resident_id: string;
+  full_name: string;
+  mobile: string;
+  balance: number;
+}
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  skip: number;
+  limit: number;
+}
+
 export const reportsApi = {
   maintenanceSummary: () => apiClient.get<MaintenanceSummaryOut>("/reports/maintenance-summary"),
   managerPerformance: () => apiClient.get<ManagerPerformanceOut[]>("/reports/manager-performance"),
   rateableComplaints: () => apiClient.get<ComplaintForRatingOut[]>("/reports/rateable-complaints"),
+  /** Admin only — their own society. */
+  walletSummary: () => apiClient.get<WalletSummaryOut>("/reports/wallet-summary"),
 
   // --- Platform Owner: any one society, picked by id ---
   platformOverview: (societyId: string) =>
@@ -71,4 +96,10 @@ export const reportsApi = {
     apiClient.get<ManagerPerformanceOut[]>(`/reports/platform/${societyId}/manager-performance`),
   platformBalance: (societyId: string) =>
     apiClient.get<BalanceSummary>(`/reports/platform/${societyId}/balance`),
+  platformWalletSummary: (societyId: string) =>
+    apiClient.get<WalletSummaryOut>(`/reports/platform/${societyId}/wallet-summary`),
+  platformResidentWallets: (societyId: string, skip = 0, limit = 20) =>
+    apiClient.get<Page<ResidentWalletBalanceOut>>(`/reports/platform/${societyId}/resident-wallets`, {
+      params: { skip, limit },
+    }),
 };
