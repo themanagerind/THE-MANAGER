@@ -24,7 +24,14 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from app.models.enums import BookingStatus, ComplaintStatus, TodoStatus, VisitorApprovalType, VisitorStatus
+from app.models.enums import (
+    BookingStatus,
+    ComplaintStatus,
+    TodoStatus,
+    VisitorApprovalType,
+    VisitorStatus,
+    WalkInRequestStatus,
+)
 from app.models.mixins import CreatedAtOnlyMixin, TimestampMixin, UUIDPKMixin
 from app.models.pg_enum import pg_enum
 
@@ -278,6 +285,45 @@ class VisitorLog(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         DateTime(timezone=True), nullable=True
     )
     notes: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+
+class VisitorWalkInRequest(Base, UUIDPKMixin, CreatedAtOnlyMixin):
+    """User-requested: a Guard-initiated walk-in, with no Resident
+    pre-approval — the Guard only knows a flat number + the visitor's own
+    name, not which specific Resident account to attribute it to (a flat
+    can have more than one active Owner/Tenant), so unlike Visitor this
+    has no resident_id until a Resident actually responds."""
+
+    __tablename__ = "visitor_walk_in_requests"
+
+    society_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("societies.id"), nullable=False
+    )
+    property_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    guard_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    visitor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    status: Mapped[WalkInRequestStatus] = mapped_column(
+        pg_enum(WalkInRequestStatus, "walk_in_request_status_enum"),
+        nullable=False,
+        default=WalkInRequestStatus.PENDING,
+    )
+    resolved_by_resident_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    resolved_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    resulting_visitor_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("visitors.id"), nullable=True
+    )
+
+    __table_args__ = (
+        ForeignKeyConstraint(
+            ["society_id", "property_id"],
+            ["properties.society_id", "properties.id"],
+            name="fk_walk_in_requests_society_property",
+        ),
+    )
 
 
 class Notice(Base, UUIDPKMixin, TimestampMixin):

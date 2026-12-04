@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import HouseType, LocationType, RelationshipType, Role, UserStatus
 from app.models.identity import Property, PropertyResident, SocietyLocation, User, UserRole
 from app.models.notifications import ResidentNotification
+from app.models.operations import Visitor, VisitorLog
 from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -263,3 +264,235 @@ async def test_guard_view_reflects_approval_type_and_currently_inside(
     resp = await client.get("/api/v1/visitors/guard-view", headers=guard_headers)
     row = next(v for v in resp.json() if v["id"] == visitor_id)
     assert row["currently_inside"] is True
+
+
+async def test_guard_create_walk_in_request_notifies_the_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """User-requested "bell": Guard-initiated, no prior pre-approval.
+    Only checks the immediate response + in-app fallback notification —
+    not the push resend loop's timing (see test_walk_in_resend_loop_*)."""
+    from app.services import visitor_service
+    monkeypatch.setattr(visitor_service, "_WALK_IN_MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(visitor_service, "_WALK_IN_RESEND_INTERVAL_SECONDS", 0)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000020")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        json={"house_number": prop.house_number, "visitor_name": "Pizza Delivery"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "PENDING"
+    assert body["property_house_number"] == prop.house_number
+    request_id = body["id"]
+
+    resp = await client.get(f"/api/v1/visitors/walk-in/{request_id}", headers=guard_headers)
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "PENDING"
+
+    notifications = (
+        await db_session.execute(
+            select(ResidentNotification).where(
+                ResidentNotification.resident_id == resident.id,
+                ResidentNotification.type == "VISITOR_WALK_IN_REQUEST",
+            )
+        )
+    ).scalars().all()
+    assert len(notifications) == 1
+    assert "Pizza Delivery" in notifications[0].message
+
+
+async def test_guard_create_walk_in_request_unknown_house_number_404(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    guard = await _seed_guard(db_session, society_id, "9300000021")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        json={"house_number": "NO-SUCH-FLAT", "visitor_name": "Someone"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 404
+
+
+async def test_resident_allowing_walk_in_request_creates_an_entered_visitor(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000022")
+
+    request, house_number, resident_ids = await visitor_service.create_walk_in_request(
+        db_session, society_id, guard.id, prop.house_number, "Courier"
+    )
+    assert resident_ids == [resident.id]
+
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond",
+        json={"decision": "ALLOW"},
+        headers=resident_headers,
+    )
+    assert resp.status_code == 200
+
+    await db_session.refresh(request)
+    assert request.status == "ALLOWED"
+    assert request.resolved_by_resident_id == resident.id
+    assert request.resulting_visitor_id is not None
+
+    visitor = (await db_session.execute(select(Visitor).where(Visitor.id == request.resulting_visitor_id))).scalar_one()
+    assert visitor.status == "ENTERED"
+    assert visitor.visitor_name == "Courier"
+    assert visitor.resident_id == resident.id
+
+    log = (await db_session.execute(select(VisitorLog).where(VisitorLog.visitor_id == visitor.id))).scalar_one()
+    assert log.guard_id == guard.id
+    assert log.entry_at is not None
+
+
+async def test_resident_denying_walk_in_request_creates_no_visitor(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000023")
+
+    request, _, _ = await visitor_service.create_walk_in_request(
+        db_session, society_id, guard.id, prop.house_number, "Stranger"
+    )
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond",
+        json={"decision": "DENY"},
+        headers=resident_headers,
+    )
+    assert resp.status_code == 200
+
+    await db_session.refresh(request)
+    assert request.status == "DENIED"
+    assert request.resulting_visitor_id is None
+
+
+async def test_walk_in_request_cannot_be_resolved_twice(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000024")
+
+    request, _, _ = await visitor_service.create_walk_in_request(
+        db_session, society_id, guard.id, prop.house_number, "Twice"
+    )
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond", json={"decision": "ALLOW"}, headers=resident_headers
+    )
+    assert resp.status_code == 200
+
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond", json={"decision": "DENY"}, headers=resident_headers
+    )
+    assert resp.status_code == 409
+
+
+async def test_unrelated_resident_cannot_respond_to_walk_in_request(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000025")
+
+    other_loc = SocietyLocation(society_id=society_id, name="Wing Other", location_type=LocationType.WING)
+    db_session.add(other_loc)
+    await db_session.flush()
+    other_prop = Property(
+        society_id=society_id, location_id=other_loc.id, house_number="V-2",
+        house_type=HouseType.FLAT, floor_number=1, status="ACTIVE",
+    )
+    db_session.add(other_prop)
+    await db_session.flush()
+    other_resident = User(society_id=society_id, full_name="Other Resident", mobile="9300000026", status=UserStatus.ACTIVE)
+    db_session.add(other_resident)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=other_resident.id, role=Role.RESIDENT, assigned_at=datetime.now(timezone.utc)))
+    db_session.add(
+        PropertyResident(
+            society_id=society_id, property_id=other_prop.id, resident_id=other_resident.id,
+            relationship_type=RelationshipType.OWNER, is_active=True, created_at=datetime.now(timezone.utc),
+        )
+    )
+    await db_session.commit()
+
+    request, _, _ = await visitor_service.create_walk_in_request(
+        db_session, society_id, guard.id, prop.house_number, "Someone"
+    )
+    other_headers = auth_headers(other_resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond", json={"decision": "ALLOW"}, headers=other_headers
+    )
+    assert resp.status_code == 403
+
+
+async def test_respond_via_token_accepts_valid_token_and_rejects_wrong_one(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000027")
+
+    request, _, _ = await visitor_service.create_walk_in_request(
+        db_session, society_id, guard.id, prop.house_number, "Via Token"
+    )
+
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond-via-token",
+        json={"resident_id": str(resident.id), "decision": "ALLOW", "token": "wrong-token"},
+    )
+    assert resp.status_code == 403
+
+    valid_token = visitor_service.walk_in_response_token(request.id, resident.id)
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request.id}/respond-via-token",
+        json={"resident_id": str(resident.id), "decision": "ALLOW", "token": valid_token},
+    )
+    assert resp.status_code == 200
+    await db_session.refresh(request)
+    assert request.status == "ALLOWED"
+
+
+async def test_walk_in_resend_loop_expires_when_nobody_responds(
+    db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    from app.services import visitor_service
+    monkeypatch.setattr(visitor_service, "_WALK_IN_MAX_ATTEMPTS", 1)
+    monkeypatch.setattr(visitor_service, "_WALK_IN_RESEND_INTERVAL_SECONDS", 0)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000028")
+
+    request, house_number, resident_ids = await visitor_service.create_walk_in_request(
+        db_session, society_id, guard.id, prop.house_number, "Nobody Home"
+    )
+    await visitor_service._run_walk_in_notification_loop(request.id, resident_ids, "Nobody Home", house_number)
+
+    await db_session.refresh(request)
+    assert request.status == "EXPIRED"

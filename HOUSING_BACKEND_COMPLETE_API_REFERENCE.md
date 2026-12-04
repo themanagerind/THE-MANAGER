@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 160 endpoints across 24 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 167 endpoints across 24 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -109,6 +109,8 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 |---|---|---|
 | POST | `/api/v1/notifications/mark-all-read` | Mark All Read |
 | GET | `/api/v1/notifications/mine` | List Mine |
+| POST | `/api/v1/notifications/push-subscriptions` | Subscribe Push |
+| POST | `/api/v1/notifications/push-subscriptions/unsubscribe` | Unsubscribe Push |
 | GET | `/api/v1/notifications/unread-count` | Unread Count |
 | PATCH | `/api/v1/notifications/{notification_id}/read` | Mark Read |
 
@@ -246,6 +248,7 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/health` | Health |
+| GET | `/health/ready` | Health Ready |
 
 ## uploads
 
@@ -272,6 +275,10 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | POST | `/api/v1/visitors` | Pre Approve |
 | GET | `/api/v1/visitors/guard-view` | Guard View |
 | GET | `/api/v1/visitors/mine` | My Visitors |
+| POST | `/api/v1/visitors/walk-in` | Guard Create Walk In |
+| GET | `/api/v1/visitors/walk-in/{request_id}` | Guard Poll Walk In |
+| POST | `/api/v1/visitors/walk-in/{request_id}/respond` | Resident Respond To Walk In |
+| POST | `/api/v1/visitors/walk-in/{request_id}/respond-via-token` | Resident Respond To Walk In Via Token |
 | POST | `/api/v1/visitors/{visitor_id}/entry` | Guard Mark Entry |
 | POST | `/api/v1/visitors/{visitor_id}/exit` | Guard Mark Exit |
 | PATCH | `/api/v1/visitors/{visitor_id}/status` | Resident Update Status |

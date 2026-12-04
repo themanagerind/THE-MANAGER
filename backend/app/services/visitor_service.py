@@ -1,15 +1,21 @@
 """Visitor service — Section 18, transitions per Section 49.13."""
+import asyncio
+import hashlib
+import hmac
 import uuid
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import VisitorApprovalType, VisitorStatus
-from app.models.identity import Property
-from app.models.operations import Visitor, VisitorLog
-from app.services import notification_service
+from app.core.config import get_settings
+from app.core.db import AsyncSessionLocal
+from app.models.enums import NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
+from app.models.identity import Property, PropertyResident
+from app.models.notifications import ResidentNotification
+from app.models.operations import Visitor, VisitorLog, VisitorWalkInRequest
+from app.services import notification_service, push_service
 from app.services.scope_service import resident_owns_or_rents_property
 
 # Section 49.13 — allowed transitions.
@@ -225,3 +231,192 @@ async def list_visitors_for_guard(db: AsyncSession, society_id: uuid.UUID) -> li
             ).scalars().all()
         )
     return [(v, house_number, v.id in open_visitor_ids) for v, house_number in rows]
+
+
+# --- Guard walk-in requests (user-requested "bell") ------------------------
+# No Resident pre-approval exists yet — the Guard types the visitor's name
+# and a flat number; every active Resident on that flat is pushed an
+# Allow/Deny prompt, repeated every _WALK_IN_RESEND_INTERVAL_SECONDS until
+# one of them responds or _WALK_IN_MAX_ATTEMPTS is reached (then EXPIRED).
+
+_WALK_IN_RESEND_INTERVAL_SECONDS = 15
+_WALK_IN_MAX_ATTEMPTS = 6  # ~75s of resends — "ring until acknowledged" window
+
+# Holds references to in-flight asyncio.create_task() calls only so they
+# aren't garbage-collected mid-run (a documented asyncio footgun when
+# nothing else retains the Task) — never read back or cancelled from here.
+_background_tasks: set[asyncio.Task] = set()
+
+
+def walk_in_response_token(request_id: uuid.UUID, resident_id: uuid.UUID) -> str:
+    """Deterministic, keyed by the server's own JWT secret — lets a
+    Resident's push payload carry its own proof of authorization (checked
+    in respond_to_walk_in_request_via_token) with no token row to store:
+    it's always exactly recomputable from (request_id, resident_id)."""
+    settings = get_settings()
+    message = f"{request_id}:{resident_id}".encode()
+    return hmac.new(settings.jwt_secret_key.encode(), message, hashlib.sha256).hexdigest()
+
+
+async def create_walk_in_request(
+    db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str
+) -> tuple[VisitorWalkInRequest, str, list[uuid.UUID]]:
+    prop = (
+        await db.execute(
+            select(Property).where(Property.society_id == society_id, Property.house_number == house_number)
+        )
+    ).scalar_one_or_none()
+    if prop is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No flat with that house number in this society")
+
+    resident_ids = list(set(
+        (
+            await db.execute(
+                select(PropertyResident.resident_id).where(
+                    PropertyResident.property_id == prop.id, PropertyResident.is_active.is_(True)
+                )
+            )
+        ).scalars().all()
+    ))
+    if not resident_ids:
+        raise HTTPException(status.HTTP_409_CONFLICT, "No active resident is linked to this flat")
+
+    request = VisitorWalkInRequest(
+        society_id=society_id, property_id=prop.id, guard_id=guard_id,
+        visitor_name=visitor_name, status=WalkInRequestStatus.PENDING,
+    )
+    db.add(request)
+    await db.flush()
+
+    # In-app fallback (same reasoning as notify_visitor_entered) in case
+    # push permission was never granted or every push attempt fails —
+    # the Resident still sees it via the bell icon next time they open
+    # the app, same as every other in-app notification.
+    for resident_id in resident_ids:
+        db.add(
+            ResidentNotification(
+                society_id=society_id, resident_id=resident_id,
+                type=NotificationType.VISITOR_WALK_IN_REQUEST,
+                title="Visitor at the gate",
+                message=f"{visitor_name} is asking to see you. Open to Allow or Deny.",
+                related_due_id=None, created_at=datetime.now(timezone.utc),
+            )
+        )
+
+    await db.commit()
+    await db.refresh(request)
+    return request, prop.house_number, resident_ids
+
+
+async def get_walk_in_request(
+    db: AsyncSession, society_id: uuid.UUID, request_id: uuid.UUID
+) -> tuple[VisitorWalkInRequest, str]:
+    row = (
+        await db.execute(
+            select(VisitorWalkInRequest, Property.house_number)
+            .join(Property, Property.id == VisitorWalkInRequest.property_id)
+            .where(VisitorWalkInRequest.id == request_id, VisitorWalkInRequest.society_id == society_id)
+        )
+    ).one_or_none()
+    if row is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Walk-in request not found")
+    return row
+
+
+async def respond_to_walk_in_request(
+    db: AsyncSession, request_id: uuid.UUID, resident_id: uuid.UUID, decision: str
+) -> VisitorWalkInRequest:
+    """Core resolution — trusts that the caller has already authorized
+    resident_id for this request (either a verified JWT, see the
+    authenticated API route, or a verified token, see
+    respond_to_walk_in_request_via_token below)."""
+    request = await db.get(VisitorWalkInRequest, request_id)
+    if request is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Walk-in request not found")
+    if request.status != WalkInRequestStatus.PENDING:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, f"This request has already been {request.status.value.lower()}"
+        )
+
+    is_linked = (
+        await db.execute(
+            select(PropertyResident.id).where(
+                PropertyResident.property_id == request.property_id,
+                PropertyResident.resident_id == resident_id,
+                PropertyResident.is_active.is_(True),
+            )
+        )
+    ).scalar_one_or_none()
+    if is_linked is None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "You are not an active resident of this flat")
+
+    request.status = WalkInRequestStatus.ALLOWED if decision == "ALLOW" else WalkInRequestStatus.DENIED
+    request.resolved_by_resident_id = resident_id
+    request.resolved_at = datetime.now(timezone.utc)
+
+    if decision == "ALLOW":
+        visitor = Visitor(
+            society_id=request.society_id, property_id=request.property_id, resident_id=resident_id,
+            visitor_name=request.visitor_name, visitor_mobile=None, visit_date=date.today(),
+            status=VisitorStatus.ENTERED, approval_type=VisitorApprovalType.ONE_TIME,
+        )
+        db.add(visitor)
+        await db.flush()
+        db.add(VisitorLog(visitor_id=visitor.id, guard_id=request.guard_id, entry_at=datetime.now(timezone.utc)))
+        request.resulting_visitor_id = visitor.id
+
+    await db.commit()
+    await db.refresh(request)
+    return request
+
+
+async def respond_to_walk_in_request_via_token(
+    db: AsyncSession, request_id: uuid.UUID, resident_id: uuid.UUID, decision: str, token: str
+) -> VisitorWalkInRequest:
+    if not hmac.compare_digest(token, walk_in_response_token(request_id, resident_id)):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Invalid or expired response token")
+    return await respond_to_walk_in_request(db, request_id, resident_id, decision)
+
+
+def spawn_walk_in_notification_loop(
+    request_id: uuid.UUID, resident_ids: list[uuid.UUID], visitor_name: str, house_number: str
+) -> None:
+    """Fire-and-forget — user-requested "ring until acknowledged".
+    Outlives the HTTP request/response cycle, so it never touches the
+    request-scoped db session; each iteration opens its own."""
+    task = asyncio.create_task(
+        _run_walk_in_notification_loop(request_id, resident_ids, visitor_name, house_number)
+    )
+    _background_tasks.add(task)
+    task.add_done_callback(_background_tasks.discard)
+
+
+async def _run_walk_in_notification_loop(
+    request_id: uuid.UUID, resident_ids: list[uuid.UUID], visitor_name: str, house_number: str
+) -> None:
+    for attempt in range(_WALK_IN_MAX_ATTEMPTS):
+        async with AsyncSessionLocal() as db:
+            request = await db.get(VisitorWalkInRequest, request_id)
+            if request is None or request.status != WalkInRequestStatus.PENDING:
+                return
+            for resident_id in resident_ids:
+                await push_service.send_push_to_user(
+                    db, resident_id,
+                    {
+                        "type": "WALK_IN_VISITOR",
+                        "title": "Visitor at the gate",
+                        "body": f"{visitor_name} is asking to see you (Flat {house_number}).",
+                        "requestId": str(request_id),
+                        "residentId": str(resident_id),
+                        "token": walk_in_response_token(request_id, resident_id),
+                    },
+                )
+            await db.commit()
+        if attempt < _WALK_IN_MAX_ATTEMPTS - 1:
+            await asyncio.sleep(_WALK_IN_RESEND_INTERVAL_SECONDS)
+
+    async with AsyncSessionLocal() as db:
+        request = await db.get(VisitorWalkInRequest, request_id)
+        if request is not None and request.status == WalkInRequestStatus.PENDING:
+            request.status = WalkInRequestStatus.EXPIRED
+            await db.commit()

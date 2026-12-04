@@ -7,7 +7,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from app.models.enums import NotificationType
+from app.models.enums import NotificationType, SubscriptionPlatform
 
 
 class ResidentNotificationOut(BaseModel):
@@ -24,3 +24,12 @@ class ResidentNotificationOut(BaseModel):
 
 class UnreadCountOut(BaseModel):
     count: int
+
+
+class PushSubscribeIn(BaseModel):
+    """`subscription` is the browser's raw PushSubscription.toJSON() —
+    {endpoint, keys: {p256dh, auth}} — stored opaque (Text column) and
+    only ever read back by push_service, never interpreted here."""
+
+    subscription: dict
+    platform: SubscriptionPlatform = SubscriptionPlatform.WEB

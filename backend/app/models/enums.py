@@ -144,6 +144,19 @@ class VisitorApprovalType(str, enum.Enum):
     ALL_TIME = "ALL_TIME"
 
 
+class WalkInRequestStatus(str, enum.Enum):
+    """User-requested: a Guard-initiated walk-in (no prior Resident
+    pre-approval) — the Guard types the visitor's name + flat number and
+    the Resident is pushed an Allow/Deny prompt. PENDING is the only
+    non-terminal state; EXPIRED is set by the resend loop if no Resident
+    responds within its window."""
+
+    PENDING = "PENDING"
+    ALLOWED = "ALLOWED"
+    DENIED = "DENIED"
+    EXPIRED = "EXPIRED"
+
+
 class BookingStatus(str, enum.Enum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
@@ -194,3 +207,4 @@ class SubscriptionPlatform(str, enum.Enum):
 class NotificationType(str, enum.Enum):
     MAINTENANCE_OVERDUE = "MAINTENANCE_OVERDUE"
     VISITOR_ENTERED = "VISITOR_ENTERED"
+    VISITOR_WALK_IN_REQUEST = "VISITOR_WALK_IN_REQUEST"

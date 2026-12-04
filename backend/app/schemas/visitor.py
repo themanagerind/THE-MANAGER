@@ -1,10 +1,11 @@
 """Visitor schemas — Section 18, transitions per Section 49.13."""
 import uuid
 from datetime import date, datetime
+from typing import Literal
 
 from pydantic import BaseModel
 
-from app.models.enums import VisitorApprovalType, VisitorStatus
+from app.models.enums import VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 
 
 class VisitorPreApproveIn(BaseModel):
@@ -51,6 +52,41 @@ class GuardVisitorOut(BaseModel):
     # status alone the way it can for ONE_TIME — this is the derived
     # "is there an open (unexited) VisitorLog right now" flag instead.
     currently_inside: bool
+
+
+class WalkInRequestIn(BaseModel):
+    """Guard-initiated — no Resident pre-approval exists yet; the Guard
+    only has the flat number and the visitor's own stated name."""
+
+    house_number: str
+    visitor_name: str
+
+
+class WalkInRequestOut(BaseModel):
+    id: uuid.UUID
+    property_house_number: str
+    visitor_name: str
+    status: WalkInRequestStatus
+    created_at: datetime
+
+
+class WalkInRespondIn(BaseModel):
+    """Authenticated path — resident_id comes from the Resident's own JWT,
+    not this body."""
+
+    decision: Literal["ALLOW", "DENY"]
+
+
+class WalkInRespondViaTokenIn(BaseModel):
+    """Unauthenticated path — used by a push notification's action button
+    or the in-app alarm popup fed by it, neither of which carries a JWT.
+    Authorization instead comes from `token`, the per-request-per-resident
+    HMAC the Resident's own push payload already included (see
+    visitor_service.walk_in_response_token)."""
+
+    resident_id: uuid.UUID
+    decision: Literal["ALLOW", "DENY"]
+    token: str
 
 
 class VisitorLogOut(BaseModel):
