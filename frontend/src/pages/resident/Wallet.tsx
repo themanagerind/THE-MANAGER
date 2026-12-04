@@ -64,6 +64,7 @@ export function ResidentWallet() {
         {redemptionsQuery.data && redemptionsQuery.data.items.length > 0 && (
           <Table<RedemptionCodeOut>
             keyFor={(r) => r.id}
+            rowClassName={(r) => (r.is_used ? "opacity-50" : "bg-success/5")}
             columns={[
               {
                 header: "Code",
