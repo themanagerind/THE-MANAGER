@@ -1,5 +1,5 @@
 import { apiClient } from "@/api/client";
-import type { VisitorStatus } from "@/types/enums";
+import type { VisitorApprovalType, VisitorStatus, WalkInRequestStatus } from "@/types/enums";
 
 export interface VisitorOut {
   id: string;
@@ -11,6 +11,7 @@ export interface VisitorOut {
   visit_date: string;
   status: VisitorStatus;
   purpose: string | null;
+  approval_type: VisitorApprovalType;
   created_at: string;
 }
 
@@ -20,6 +21,10 @@ export interface VisitorPreApproveInput {
   visitor_mobile?: string;
   visit_date: string;
   purpose?: string;
+  /** ONE_TIME (default) — a single visit. ALL_TIME (user-requested) —
+   * a recurring visitor (domestic help, driver): approved once, the
+   * Guard can mark entry/exit any number of times after that. */
+  approval_type?: VisitorApprovalType;
 }
 
 export interface Page<T> {
@@ -30,7 +35,10 @@ export interface Page<T> {
 }
 
 /** Section 21 data-boundary — Guard's restricted projection of a visitor:
- * no resident/payment/wallet data, just what gate security needs. */
+ * no resident/payment/wallet data, just what gate security needs.
+ * currently_inside: for an ALL_TIME visitor, status never leaves PRE_
+ * APPROVED/EXPECTED, so entry/exit button eligibility can't come from
+ * status alone the way it can for ONE_TIME — use this instead. */
 export interface GuardVisitorOut {
   id: string;
   property_house_number: string;
@@ -38,6 +46,58 @@ export interface GuardVisitorOut {
   visitor_mobile: string | null;
   visit_date: string;
   status: VisitorStatus;
+  approval_type: VisitorApprovalType;
+  currently_inside: boolean;
+}
+
+export interface VisitorLogOut {
+  id: string;
+  visitor_id: string;
+  guard_id: string;
+  entry_at: string | null;
+  exit_at: string | null;
+  notes: string | null;
+  has_photo: boolean;
+  entry_latitude: number | null;
+  entry_longitude: number | null;
+  exit_latitude: number | null;
+  exit_longitude: number | null;
+}
+
+export interface WalkInRequestOut {
+  id: string;
+  property_house_number: string;
+  visitor_name: string;
+  status: WalkInRequestStatus;
+  created_at: string;
+  has_photo: boolean;
+}
+
+/** Best-effort — resolves with undefined (never rejects) if geolocation
+ * is unsupported, denied, or too slow; callers simply omit the fields. */
+function getCurrentCoords(timeoutMs = 4000): Promise<{ latitude: number; longitude: number } | undefined> {
+  return new Promise((resolve) => {
+    if (!("geolocation" in navigator)) {
+      resolve(undefined);
+      return;
+    }
+    navigator.geolocation.getCurrentPosition(
+      (pos) => resolve({ latitude: pos.coords.latitude, longitude: pos.coords.longitude }),
+      () => resolve(undefined),
+      { timeout: timeoutMs },
+    );
+  });
+}
+
+async function entryExitFormData(photo?: File | null): Promise<FormData> {
+  const formData = new FormData();
+  const coords = await getCurrentCoords();
+  if (coords) {
+    formData.append("latitude", String(coords.latitude));
+    formData.append("longitude", String(coords.longitude));
+  }
+  if (photo) formData.append("photo", photo);
+  return formData;
 }
 
 export const visitorsApi = {
@@ -52,8 +112,35 @@ export const visitorsApi = {
   /** Guard's gate view — every visitor across the society, restricted
    * projection (Section 21), no pagination (list is small/live). */
   guardView: () => apiClient.get<GuardVisitorOut[]>("/visitors/guard-view"),
-  /** Only valid from PRE_APPROVED/EXPECTED — backend 409s otherwise. */
-  markEntry: (id: string) => apiClient.post<GuardVisitorOut>(`/visitors/${id}/entry`),
-  /** Only valid from ENTERED — backend 409s otherwise. */
-  markExit: (id: string) => apiClient.post<GuardVisitorOut>(`/visitors/${id}/exit`),
+  /** Only valid from PRE_APPROVED/EXPECTED (or, for ALL_TIME, not
+   * already inside) — backend 409s otherwise. photo/location (user-
+   * requested) are both best-effort and never block the entry. */
+  markEntry: async (id: string, photo?: File | null) =>
+    apiClient.post<GuardVisitorOut>(`/visitors/${id}/entry`, await entryExitFormData(photo)),
+  /** Only valid from ENTERED (or, for ALL_TIME, currently inside) —
+   * backend 409s otherwise. */
+  markExit: async (id: string) =>
+    apiClient.post<GuardVisitorOut>(`/visitors/${id}/exit`, await entryExitFormData()),
+  /** Every visit for one Visitor — each visit's own photo/coordinates
+   * (an ALL_TIME visitor accumulates one log row per visit). */
+  logs: (visitorId: string) => apiClient.get<VisitorLogOut[]>(`/visitors/${visitorId}/logs`),
+  logPhotoUrl: (visitorId: string, logId: string) => `/visitors/${visitorId}/logs/${logId}/photo`,
+
+  /** User-requested "bell": Guard logs a walk-in visitor with no prior
+   * Resident pre-approval — name + flat number, optional live-camera
+   * photo + GPS fix. Every active Resident on that flat gets a
+   * repeated Allow/Deny push until one responds or it expires. */
+  createWalkIn: async (houseNumber: string, visitorName: string, photo?: File | null) => {
+    const formData = await entryExitFormData(photo);
+    formData.append("house_number", houseNumber);
+    formData.append("visitor_name", visitorName);
+    return apiClient.post<WalkInRequestOut>("/visitors/walk-in", formData);
+  },
+  /** Guard's gate dashboard polls this — no push to the Guard side. */
+  pollWalkIn: (requestId: string) => apiClient.get<WalkInRequestOut>(`/visitors/walk-in/${requestId}`),
+  walkInPhotoUrl: (requestId: string) => `/visitors/walk-in/${requestId}/photo`,
+  /** Logged-in fallback — used by the in-app notification list if the
+   * Resident never saw (or already dismissed) the push. */
+  respondToWalkIn: (requestId: string, decision: "ALLOW" | "DENY") =>
+    apiClient.post(`/visitors/walk-in/${requestId}/respond`, { decision }),
 };

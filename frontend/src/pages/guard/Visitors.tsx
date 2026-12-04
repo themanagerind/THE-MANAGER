@@ -5,6 +5,7 @@ import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/St
 import { Badge } from "@/components/Badge";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
+import { WalkInVisitorModal } from "@/components/WalkInVisitorModal";
 
 const QUERY_KEY = ["guard", "visitors"];
 
@@ -17,6 +18,7 @@ const QUERY_KEY = ["guard", "visitors"];
 export function GuardVisitors() {
   const queryClient = useQueryClient();
   const [actionError, setActionError] = useState<string | null>(null);
+  const [walkInOpen, setWalkInOpen] = useState(false);
 
   const visitorsQuery = useQuery({
     queryKey: QUERY_KEY,
@@ -47,7 +49,18 @@ export function GuardVisitors() {
 
   return (
     <div className="space-y-4">
-      <h1 className="text-xl font-semibold text-navy">Visitors</h1>
+      <div className="flex items-center justify-between">
+        <h1 className="text-xl font-semibold text-navy">Visitors</h1>
+        <Button onClick={() => setWalkInOpen(true)}>Walk-in visitor</Button>
+      </div>
+
+      <WalkInVisitorModal
+        open={walkInOpen}
+        onClose={() => {
+          setWalkInOpen(false);
+          void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+        }}
+      />
 
       {visitorsQuery.isLoading && <Loader />}
       {visitorsQuery.isError && (
