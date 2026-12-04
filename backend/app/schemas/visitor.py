@@ -4,7 +4,7 @@ from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from app.models.enums import VisitorStatus
+from app.models.enums import VisitorApprovalType, VisitorStatus
 
 
 class VisitorPreApproveIn(BaseModel):
@@ -13,6 +13,10 @@ class VisitorPreApproveIn(BaseModel):
     visitor_mobile: str | None = None
     visit_date: date
     purpose: str | None = None
+    # ONE_TIME (default): the usual single-visit flow. ALL_TIME
+    # (user-requested): for a recurring visitor (domestic help, driver) —
+    # approved once, Guard can mark entry/exit repeatedly after this.
+    approval_type: VisitorApprovalType = VisitorApprovalType.ONE_TIME
 
 
 class VisitorOut(BaseModel):
@@ -25,6 +29,7 @@ class VisitorOut(BaseModel):
     visit_date: date
     status: VisitorStatus
     purpose: str | None
+    approval_type: VisitorApprovalType
     created_at: datetime
 
     model_config = {"from_attributes": True}
@@ -40,6 +45,12 @@ class GuardVisitorOut(BaseModel):
     visitor_mobile: str | None
     visit_date: date
     status: VisitorStatus
+    approval_type: VisitorApprovalType
+    # For ALL_TIME visitors, status never changes from PRE_APPROVED/
+    # EXPECTED, so the Guard UI can't tell entry/exit eligibility from
+    # status alone the way it can for ONE_TIME — this is the derived
+    # "is there an open (unexited) VisitorLog right now" flag instead.
+    currently_inside: bool
 
 
 class VisitorLogOut(BaseModel):

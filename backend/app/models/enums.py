@@ -131,6 +131,19 @@ class VisitorStatus(str, enum.Enum):
     CANCELLED = "CANCELLED"
 
 
+class VisitorApprovalType(str, enum.Enum):
+    """ONE_TIME (default): a single visit, the existing PRE_APPROVED ->
+    ENTERED -> EXITED state machine applies as before. ALL_TIME
+    (user-requested — recurring visitors like domestic help/drivers): the
+    Resident approves once and the Guard can mark entry/exit any number
+    of times without a fresh pre-approval each time; status stays at
+    PRE_APPROVED/EXPECTED and "currently inside" is tracked per-visit via
+    VisitorLog instead of the Visitor's own status."""
+
+    ONE_TIME = "ONE_TIME"
+    ALL_TIME = "ALL_TIME"
+
+
 class BookingStatus(str, enum.Enum):
     PENDING = "PENDING"
     APPROVED = "APPROVED"
@@ -180,3 +193,4 @@ class SubscriptionPlatform(str, enum.Enum):
 
 class NotificationType(str, enum.Enum):
     MAINTENANCE_OVERDUE = "MAINTENANCE_OVERDUE"
+    VISITOR_ENTERED = "VISITOR_ENTERED"

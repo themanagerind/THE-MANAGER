@@ -85,6 +85,30 @@ async def generate_overdue_notifications(db: AsyncSession) -> int:
     return created
 
 
+async def notify_visitor_entered(
+    db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, visitor_name: str
+) -> None:
+    """User-requested: Resident gets an in-app notification the moment
+    the Guard marks their (pre-approved or all-time) visitor's entry.
+    Caller (visitor_service) commits — this only adds the row, same
+    division of responsibility as generate_overdue_notifications's own
+    commit happening in its caller context... except that one commits
+    itself since it's a standalone batch job; here the entry/exit
+    mutation and this notification belong in the same transaction, so no
+    commit here."""
+    db.add(
+        ResidentNotification(
+            society_id=society_id,
+            resident_id=resident_id,
+            type=NotificationType.VISITOR_ENTERED,
+            title="Visitor arrived",
+            message=f"{visitor_name} has arrived at the gate.",
+            related_due_id=None,
+            created_at=datetime.now(timezone.utc),
+        )
+    )
+
+
 async def list_my_notifications(
     db: AsyncSession, resident_id: uuid.UUID, skip: int = 0, limit: int = 20
 ) -> tuple[list[ResidentNotification], int]:

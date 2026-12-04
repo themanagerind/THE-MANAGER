@@ -48,7 +48,7 @@ async def pre_approve(
 ) -> VisitorOut:
     visitor = await visitor_service.pre_approve(
         db, current.society_id, current.user_id, body.property_id, body.visitor_name,
-        body.visitor_mobile, body.visit_date, body.purpose,
+        body.visitor_mobile, body.visit_date, body.purpose, body.approval_type,
     )
     return VisitorOut.model_validate(visitor)
 
@@ -89,8 +89,9 @@ async def guard_view(
         GuardVisitorOut(
             id=v.id, property_house_number=house_number, visitor_name=v.visitor_name,
             visitor_mobile=v.visitor_mobile, visit_date=v.visit_date, status=v.status,
+            approval_type=v.approval_type, currently_inside=currently_inside,
         )
-        for v, house_number in rows
+        for v, house_number, currently_inside in rows
     ]
 
 
@@ -101,9 +102,11 @@ async def guard_mark_entry(
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
 ) -> GuardVisitorOut:
     visitor = await visitor_service.guard_mark_entry(db, current.society_id, visitor_id, current.user_id)
+    currently_inside = await visitor_service.is_currently_inside(db, visitor.id)
     return GuardVisitorOut(
         id=visitor.id, property_house_number="", visitor_name=visitor.visitor_name,
         visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, status=visitor.status,
+        approval_type=visitor.approval_type, currently_inside=currently_inside,
     )
 
 
@@ -114,7 +117,9 @@ async def guard_mark_exit(
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
 ) -> GuardVisitorOut:
     visitor = await visitor_service.guard_mark_exit(db, current.society_id, visitor_id, current.user_id)
+    currently_inside = await visitor_service.is_currently_inside(db, visitor.id)
     return GuardVisitorOut(
         id=visitor.id, property_house_number="", visitor_name=visitor.visitor_name,
         visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, status=visitor.status,
+        approval_type=visitor.approval_type, currently_inside=currently_inside,
     )

@@ -24,7 +24,7 @@ from sqlalchemy.dialects.postgresql import UUID
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.db import Base
-from app.models.enums import BookingStatus, ComplaintStatus, TodoStatus, VisitorStatus
+from app.models.enums import BookingStatus, ComplaintStatus, TodoStatus, VisitorApprovalType, VisitorStatus
 from app.models.mixins import CreatedAtOnlyMixin, TimestampMixin, UUIDPKMixin
 from app.models.pg_enum import pg_enum
 
@@ -234,6 +234,11 @@ class Visitor(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         default=VisitorStatus.PRE_APPROVED,
     )
     purpose: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    approval_type: Mapped[VisitorApprovalType] = mapped_column(
+        pg_enum(VisitorApprovalType, "visitor_approval_type_enum"),
+        nullable=False,
+        default=VisitorApprovalType.ONE_TIME,
+    )
 
     __table_args__ = (
         ForeignKeyConstraint(
