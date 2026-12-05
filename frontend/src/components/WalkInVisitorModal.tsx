@@ -96,7 +96,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
         <div className="space-y-4">
           <Input label="Flat number" value={houseNumber} onChange={(e) => setHouseNumber(e.target.value)} placeholder="e.g. B-402" />
           {preApprovalWarning && (
-            <p className="text-sm border border-warning bg-warning/5 text-warning rounded px-3 py-2">
+            <p className="text-sm border border-danger bg-danger/5 text-danger rounded px-3 py-2">
               This flat's Resident only allows pre-approved visitors — confirm carefully before letting this visitor in.
             </p>
           )}
