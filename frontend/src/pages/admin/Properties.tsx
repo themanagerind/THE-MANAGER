@@ -238,9 +238,20 @@ function AddPropertyModal({
     houseType === "FLAT" ? l.location_type === "WING" : l.location_type === "ROW"
   );
 
+  // User-reported: this form used to save house_number exactly as typed,
+  // with no Wing/Row prefix — unlike Platform Owner's Society Mapping
+  // flow, which always prefixes with the Wing/Row name. A flat added
+  // here could end up named "12" instead of "B1-12", breaking the
+  // numbering pattern every other flat in the society follows. Prefixing
+  // here the same way keeps both entry points consistent.
+  const selectedLocation = filteredLocations.find((l) => l.id === locationId);
+  const unitPrefix = selectedLocation ? `${selectedLocation.name}-` : "";
+
   const create = useMutation({
     mutationFn: () =>
-      propertyAdminApi.create(locationId, houseNumber, houseType, floorNumber ? Number(floorNumber) : undefined),
+      propertyAdminApi.create(
+        locationId, `${unitPrefix}${houseNumber.trim()}`, houseType, floorNumber ? Number(floorNumber) : undefined
+      ),
     onSuccess,
     onError: (e) => setError(apiErrorMessage(e, "Could not create property.")),
   });
@@ -288,7 +299,27 @@ function AddPropertyModal({
           )}
         </div>
 
-        <Input label="House number" value={houseNumber} onChange={(e) => setHouseNumber(e.target.value)} />
+        <div>
+          <label className="block text-sm text-navy-muted mb-1">
+            {houseType === "FLAT" ? "Flat number" : "House number"}
+            {unitPrefix && ` — "${unitPrefix}" is added automatically, just type the rest`}
+          </label>
+          <div className="flex">
+            {unitPrefix && (
+              <span className="px-2 py-1.5 border border-r-0 border-line rounded-l text-sm text-navy-muted bg-paper whitespace-nowrap overflow-hidden text-ellipsis max-w-[45%]">
+                {unitPrefix}
+              </span>
+            )}
+            <input
+              value={houseNumber}
+              onChange={(e) => setHouseNumber(e.target.value)}
+              placeholder={houseType === "FLAT" ? "e.g. 101" : "e.g. 1"}
+              className={`flex-1 min-w-0 px-2 py-1.5 border border-line text-sm text-ink bg-white focus:border-navy ${
+                unitPrefix ? "rounded-r" : "rounded"
+              }`}
+            />
+          </div>
+        </div>
 
         {houseType === "FLAT" && (
           <Input
