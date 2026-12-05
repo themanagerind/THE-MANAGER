@@ -9,6 +9,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.background import spawn_background
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal
 from app.models.enums import NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
@@ -263,11 +264,6 @@ async def list_visitors_for_guard(db: AsyncSession, society_id: uuid.UUID) -> li
 _WALK_IN_RESEND_INTERVAL_SECONDS = 15
 _WALK_IN_MAX_ATTEMPTS = 6  # ~75s of resends — "ring until acknowledged" window
 
-# Holds references to in-flight asyncio.create_task() calls only so they
-# aren't garbage-collected mid-run (a documented asyncio footgun when
-# nothing else retains the Task) — never read back or cancelled from here.
-_background_tasks: set[asyncio.Task] = set()
-
 
 def walk_in_response_token(request_id: uuid.UUID, resident_id: uuid.UUID) -> str:
     """Deterministic, keyed by the server's own JWT secret — lets a
@@ -414,11 +410,7 @@ def spawn_walk_in_notification_loop(
     """Fire-and-forget — user-requested "ring until acknowledged".
     Outlives the HTTP request/response cycle, so it never touches the
     request-scoped db session; each iteration opens its own."""
-    task = asyncio.create_task(
-        _run_walk_in_notification_loop(request_id, resident_ids, visitor_name, house_number)
-    )
-    _background_tasks.add(task)
-    task.add_done_callback(_background_tasks.discard)
+    spawn_background(_run_walk_in_notification_loop(request_id, resident_ids, visitor_name, house_number))
 
 
 async def _run_walk_in_notification_loop(
