@@ -30,6 +30,7 @@ from app.schemas.resident import (
     PropertyLinkRequestIn,
     PropertyResidentLinkIn,
     ResidentSignupIn,
+    VisitorPreferenceUpdateIn,
 )
 
 _SIGNUP_MAX_PER_HOUR = 5
@@ -420,6 +421,35 @@ async def update_owner_contact(
 
     link.owner_contact_name = body.owner_contact_name.strip() if body.owner_contact_name else None
     link.owner_contact_mobile = body.owner_contact_mobile.strip() if body.owner_contact_mobile else None
+    await db.commit()
+    await db.refresh(link)
+    return link
+
+
+async def update_visitor_preference(
+    db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, link_id: uuid.UUID,
+    body: VisitorPreferenceUpdateIn,
+) -> PropertyResident:
+    """A Resident opting in/out, on their own active link (Owner or
+    Tenant — unlike owner-contact, this isn't Tenant-specific), to "only
+    let in visitors I've pre-approved". See PropertyResident.requires_
+    pre_approved_visitors_only for what this does/doesn't change
+    elsewhere (visitor_service.lookup_flat_for_guard reads it)."""
+    link = (
+        await db.execute(
+            select(PropertyResident).where(
+                PropertyResident.id == link_id,
+                PropertyResident.society_id == society_id,
+                PropertyResident.resident_id == resident_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if link is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Property link not found")
+    if not link.is_active:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This link is no longer active")
+
+    link.requires_pre_approved_visitors_only = body.requires_pre_approved_visitors_only
     await db.commit()
     await db.refresh(link)
     return link

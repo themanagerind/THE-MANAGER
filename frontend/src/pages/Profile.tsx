@@ -372,6 +372,7 @@ function MyPropertiesSection({ residentId, canManage }: { residentId: string; ca
                 <span className="text-xs text-navy-muted">{l.relationship_type === "OWNER" ? "Owner" : "Tenant"}</span>
               </div>
               {l.relationship_type === "TENANT" && <OwnerContactRow link={l} residentId={residentId} />}
+              <VisitorPreferenceRow link={l} residentId={residentId} />
             </li>
           ))}
         </ul>
@@ -496,6 +497,46 @@ function OwnerContactRow({ link, residentId }: { link: PropertyResidentLink; res
           Save
         </Button>
       </div>
+    </div>
+  );
+}
+
+/**
+ * User-requested: a Resident opting in, on their own Profile page, to
+ * "only let in visitors I've pre-approved" for this flat. Doesn't
+ * change the Guard's existing walk-in flow — every active Resident
+ * still gets the same Allow/Deny push either way; this only shows the
+ * Guard a warning at flat-lookup time so they confirm carefully before
+ * proceeding with a non-pre-approved visitor.
+ */
+function VisitorPreferenceRow({ link, residentId }: { link: PropertyResidentLink; residentId: string }) {
+  const queryClient = useQueryClient();
+  const toggle = useMutation({
+    mutationFn: () => residentsApi.updateVisitorPreference(link.id, !link.requires_pre_approved_visitors_only),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ["profile", "my-properties", residentId] });
+    },
+  });
+
+  return (
+    <div className="space-y-1 pt-1 border-t border-line">
+      <div className="flex items-center justify-between text-xs text-navy-muted">
+        <span>
+          {link.requires_pre_approved_visitors_only
+            ? "Only visitors I've pre-approved are let in"
+            : "Any walk-in visitor can be let in (after you confirm)"}
+        </span>
+        <button
+          className="underline shrink-0 ml-2 disabled:opacity-50"
+          disabled={toggle.isPending}
+          onClick={() => toggle.mutate()}
+        >
+          {link.requires_pre_approved_visitors_only ? "Turn off" : "Turn on"}
+        </button>
+      </div>
+      {toggle.isError && (
+        <p className="text-xs text-danger">{apiErrorMessage(toggle.error, "Couldn't save this.")}</p>
+      )}
     </div>
   );
 }

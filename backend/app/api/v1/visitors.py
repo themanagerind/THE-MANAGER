@@ -13,6 +13,7 @@ from app.models.enums import Role, VisitorStatus
 from app.models.identity import PropertyResident
 from app.schemas.pagination import Page, Pagination, pagination_params
 from app.schemas.visitor import (
+    FlatLookupOut,
     GuardVisitorOut,
     VisitorLogOut,
     VisitorOut,
@@ -204,6 +205,22 @@ async def get_visitor_log_photo(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No photo for this visit")
     path = upload_service.resolve_visitor_photo_path(log.photo_key)
     return FileResponse(path)
+
+
+@router.get("/flat-lookup", response_model=FlatLookupOut)
+async def guard_flat_lookup(
+    house_number: str,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
+) -> FlatLookupOut:
+    """User-requested: live check while the Guard types a flat number for
+    a walk-in visitor — surfaces only a yes/no warning (Section 21 data
+    boundary: no resident name/mobile/other PII) when that flat's
+    Resident has opted into "only pre-approved visitors". Doesn't block
+    anything — the Guard still proceeds to /walk-in as normal either way,
+    which still waits on the same Allow/Deny push it always has."""
+    prop, warning = await visitor_service.lookup_flat_for_guard(db, current.society_id, house_number)
+    return FlatLookupOut(property_id=prop.id, house_number=prop.house_number, requires_pre_approval_warning=warning)
 
 
 @router.post("/walk-in", response_model=WalkInRequestOut)

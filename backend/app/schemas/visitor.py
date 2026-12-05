@@ -66,6 +66,16 @@ class WalkInRequestOut(BaseModel):
     has_photo: bool = False
 
 
+class FlatLookupOut(BaseModel):
+    """Guard-side live check while typing a flat number during walk-in
+    entry (Section 21 data boundary: no resident name/mobile/other PII,
+    just a yes/no warning) — see visitor_service.lookup_flat_for_guard."""
+
+    property_id: uuid.UUID
+    house_number: str
+    requires_pre_approval_warning: bool
+
+
 class WalkInRespondIn(BaseModel):
     """Authenticated path — resident_id comes from the Resident's own JWT,
     not this body."""

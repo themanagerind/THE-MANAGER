@@ -303,6 +303,13 @@ class PropertyResident(Base, UUIDPKMixin):
     # own Profile page (resident_service.update_owner_contact).
     owner_contact_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     owner_contact_mobile: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    # User-requested: a Resident's own opt-in, self-set from their Profile
+    # page — "only let in visitors I've pre-approved". Doesn't change the
+    # existing Guard walk-in flow (every active resident still gets an
+    # Allow/Deny push either way) — it only surfaces a warning to the
+    # Guard at flat-lookup time (visitor_service.lookup_flat_for_guard),
+    # so they know to double-check with the Resident before proceeding.
+    requires_pre_approved_visitors_only: Mapped[bool] = mapped_column(nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

@@ -78,8 +78,17 @@ class PropertyResidentOut(BaseModel):
     end_date: date | None
     owner_contact_name: str | None
     owner_contact_mobile: str | None
+    requires_pre_approved_visitors_only: bool
 
     model_config = {"from_attributes": True}
+
+
+class VisitorPreferenceUpdateIn(BaseModel):
+    """A Resident's own opt-in, from their Profile page, on one of their
+    own active property links — see PropertyResident.requires_pre_
+    approved_visitors_only for what this does/doesn't change."""
+
+    requires_pre_approved_visitors_only: bool
 
 
 class OwnerContactUpdateIn(BaseModel):
