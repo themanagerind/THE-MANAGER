@@ -1,27 +1,4 @@
-import { useRef, useState } from "react";
-
-/** The Web Speech API's SpeechRecognition isn't yet part of the
- * standard DOM lib TypeScript ships, and Chrome still only exposes the
- * prefixed webkitSpeechRecognition — this is the minimal shape this
- * component actually uses, not the full spec. */
-interface SpeechRecognitionLike {
-  lang: string;
-  interimResults: boolean;
-  maxAlternatives: number;
-  onresult: ((event: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void) | null;
-  onerror: (() => void) | null;
-  onend: (() => void) | null;
-  start: () => void;
-  stop: () => void;
-}
-
-function getSpeechRecognitionCtor(): (new () => SpeechRecognitionLike) | null {
-  const w = window as unknown as {
-    SpeechRecognition?: new () => SpeechRecognitionLike;
-    webkitSpeechRecognition?: new () => SpeechRecognitionLike;
-  };
-  return w.SpeechRecognition ?? w.webkitSpeechRecognition ?? null;
-}
+import { useSpeechToText } from "@/hooks/useSpeechToText";
 
 /** User-requested: a mic button next to a search box lets you speak the
  * search term instead of typing it. Mirrors components/Input.tsx's
@@ -39,33 +16,8 @@ export function VoiceSearchInput({
   id?: string;
   autoFocus?: boolean;
 }) {
-  const [listening, setListening] = useState(false);
-  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
+  const { supported, listening, start, stop } = useSpeechToText(onChange);
   const inputId = id || label.toLowerCase().replace(/\s+/g, "-");
-  const supported = !!getSpeechRecognitionCtor();
-
-  function startListening() {
-    const SpeechRecognitionCtor = getSpeechRecognitionCtor();
-    if (!SpeechRecognitionCtor) return;
-    const recognition = new SpeechRecognitionCtor();
-    recognition.lang = "en-IN";
-    recognition.interimResults = false;
-    recognition.maxAlternatives = 1;
-    recognition.onresult = (event) => {
-      const transcript = event.results?.[0]?.[0]?.transcript;
-      if (transcript) onChange(transcript);
-    };
-    recognition.onerror = () => setListening(false);
-    recognition.onend = () => setListening(false);
-    recognitionRef.current = recognition;
-    setListening(true);
-    recognition.start();
-  }
-
-  function stopListening() {
-    recognitionRef.current?.stop();
-    setListening(false);
-  }
 
   return (
     <div className="space-y-1">
@@ -85,7 +37,7 @@ export function VoiceSearchInput({
           <button
             type="button"
             aria-label={listening ? "Stop voice search" : "Search by speaking"}
-            onClick={listening ? stopListening : startListening}
+            onClick={listening ? stop : start}
             className={`absolute right-2 top-1/2 -translate-y-1/2 rounded p-1 ${
               listening ? "text-danger" : "text-navy-muted hover:text-navy"
             }`}
