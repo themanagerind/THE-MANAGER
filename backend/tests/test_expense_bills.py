@@ -8,14 +8,17 @@ active Sub-admin while an expense bill was PENDING_APPROVAL. Once active
 Sub-admin count hits 0, the bill can never be approved (0 active means the
 100% threshold can never be met) or rejected (decide_approval requires an
 active Sub-admin caller, and none exist), leaving it permanently stuck."""
+import asyncio
 from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import Role, UserStatus
 from app.models.identity import User, UserRole
+from app.models.notifications import ResidentNotification
 from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -87,6 +90,73 @@ async def test_single_reject_is_immediate_and_final(
         f"/api/v1/expense-bills/{bill_id}/decision", json={"decision": "APPROVE"}, headers=headers1,
     )
     assert resp.status_code == 409
+
+
+async def test_bill_decision_notifies_the_drafting_manager(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """Audit finding: decide_approval flipped a Manager-drafted bill to
+    APPROVED/REJECTED (REJECT always carries a mandatory reason) with no
+    notification back to the Manager who drafted it — directly relevant
+    now that Managers can draft bills via their own page."""
+    from app.services import notification_service
+
+    sent = []
+
+    async def _fake_send_push(db, user_id, payload):
+        sent.append((user_id, payload))
+
+    monkeypatch.setattr(notification_service.push_service, "send_push_to_user", _fake_send_push)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    subadmins = await _seed_subadmins(db_session, society_id, 1)
+
+    manager = User(society_id=society_id, full_name="EB Manager", mobile="9600000900", status=UserStatus.ACTIVE)
+    db_session.add(manager)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=manager.id, role=Role.MANAGER, assigned_at=datetime.now(timezone.utc)))
+    await db_session.commit()
+    manager_headers = auth_headers(manager.id, society_id, Role.MANAGER, [Role.MANAGER])
+
+    resp = await client.post(
+        "/api/v1/expense-bills/draft",
+        json={"title": "Garden plants", "amount": 3200.0, "bill_image_key": "expense_bill_proofs/test.jpg"},
+        headers=manager_headers,
+    )
+    assert resp.status_code == 200
+    bill_id = resp.json()["id"]
+
+    resp = await client.post(f"/api/v1/expense-bills/{bill_id}/finalize", headers=admin_headers)
+    assert resp.status_code == 200
+
+    subadmin_headers = auth_headers(subadmins[0].id, society_id, Role.SUB_ADMIN, [Role.SUB_ADMIN])
+    resp = await client.post(
+        f"/api/v1/expense-bills/{bill_id}/decision",
+        json={"decision": "REJECT", "reason": "Not needed this quarter"}, headers=subadmin_headers,
+    )
+    assert resp.status_code == 200
+
+    notifications = (
+        await db_session.execute(
+            select(ResidentNotification).where(
+                ResidentNotification.resident_id == manager.id,
+                ResidentNotification.type == "EXPENSE_BILL_DECIDED",
+            )
+        )
+    ).scalars().all()
+    assert len(notifications) == 1
+    assert "Garden plants" in notifications[0].message
+    assert "rejected" in notifications[0].message
+
+    for _ in range(50):
+        if sent:
+            break
+        await asyncio.sleep(0.01)
+    assert len(sent) == 1
+    assert sent[0][0] == manager.id
+    assert sent[0][1]["type"] == "EXPENSE_BILL_DECIDED"
 
 
 async def test_demoting_last_active_subadmin_blocked_while_bill_pending(

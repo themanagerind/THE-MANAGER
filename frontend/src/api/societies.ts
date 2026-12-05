@@ -17,6 +17,10 @@ export interface SocietyOut {
   /** User-requested: whether this society's Admin can add/edit Wings/
    * Rows/Flats themselves — a Platform Owner toggle, defaults true. */
   admin_can_manage_properties: boolean;
+  /** Audit fix: who/when this was last changed — null until the first
+   * time a Platform Owner actually flips it. */
+  admin_mapping_updated_by: string | null;
+  admin_mapping_updated_at: string | null;
 }
 
 export interface SocietyLocationOut {

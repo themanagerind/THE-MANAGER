@@ -67,6 +67,23 @@ class Society(Base, UUIDPKMixin, TimestampMixin):
     # create_location/create_property check this) — defaults True so
     # every existing society keeps today's behavior unchanged.
     admin_can_manage_properties: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Audit fix: who/when last changed admin_can_manage_properties — a
+    # security-relevant toggle previously had no record of either.
+    # Latest-change only (not a full history), same shape as
+    # Payment.approved_by/approved_at.
+    admin_mapping_updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        # use_alter: societies <-> users would otherwise be a circular FK
+        # dependency (users.society_id -> societies.id already exists) —
+        # this defers the constraint to a post-create ALTER TABLE so
+        # SQLAlchemy's metadata.create_all/drop_all (used by the test
+        # suite) can still topologically sort both tables.
+        ForeignKey("users.id", use_alter=True, name="fk_societies_admin_mapping_updated_by"),
+        nullable=True,
+    )
+    admin_mapping_updated_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     __table_args__ = (
         CheckConstraint(
@@ -83,7 +100,12 @@ class Society(Base, UUIDPKMixin, TimestampMixin):
         ),
     )
 
-    users: Mapped[list["User"]] = relationship(back_populates="society")
+    # foreign_keys explicit: admin_mapping_updated_by above is a SECOND FK
+    # between societies and users, so SQLAlchemy can no longer infer which
+    # one this relationship means without being told.
+    users: Mapped[list["User"]] = relationship(
+        back_populates="society", foreign_keys="User.society_id"
+    )
 
 
 class User(Base, UUIDPKMixin, TimestampMixin):
@@ -118,7 +140,9 @@ class User(Base, UUIDPKMixin, TimestampMixin):
     # NULL means "no custom photo".
     avatar_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
-    society: Mapped["Society | None"] = relationship(back_populates="users")
+    society: Mapped["Society | None"] = relationship(
+        back_populates="users", foreign_keys=[society_id]
+    )
     roles: Mapped[list["UserRole"]] = relationship(
         back_populates="user", foreign_keys="UserRole.user_id"
     )

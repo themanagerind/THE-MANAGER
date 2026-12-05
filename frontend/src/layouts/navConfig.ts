@@ -48,6 +48,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { labelKey: "myTodos", path: "/manager/todos", icon: "todo" },
     { labelKey: "complaints", path: "/manager/complaints", icon: "complaint" },
     { labelKey: "monthlyMaintenance", path: "/manager/dues", icon: "dues" },
+    { labelKey: "expenseBills", path: "/manager/expense-bills", icon: "expense" },
   ],
   RESIDENT: [
     { labelKey: "home", path: "/resident", icon: "home" },

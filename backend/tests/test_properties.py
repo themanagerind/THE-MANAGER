@@ -207,7 +207,11 @@ async def test_platform_owner_can_lock_admin_out_of_property_mapping(
         headers=owner_headers,
     )
     assert resp.status_code == 200
-    assert resp.json()["admin_can_manage_properties"] is False
+    body = resp.json()
+    assert body["admin_can_manage_properties"] is False
+    # Audit fix: who/when this was last changed is now recorded.
+    assert body["admin_mapping_updated_by"] == str(owner.id)
+    assert body["admin_mapping_updated_at"] is not None
 
     resp = await client.post(
         "/api/v1/properties/locations", json={"name": "Wing Y", "location_type": "WING"}, headers=admin_headers

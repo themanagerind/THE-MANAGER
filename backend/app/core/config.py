@@ -4,7 +4,9 @@ Per Master Requirements Section 36: no production secrets in .env in real
 deployment (use a secret manager) — .env is for local development only.
 """
 from functools import lru_cache
-from pydantic import field_validator
+from typing import Literal
+
+from pydantic import field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -13,7 +15,13 @@ class Settings(BaseSettings):
 
     # App
     app_name: str = "Housing Society Management API"
-    environment: str = "development"  # development | staging | production
+    # Literal (audit fix): was a bare `str` defaulting to "development" — a
+    # typo'd or simply omitted ENVIRONMENT var silently fell back to the
+    # insecure development behavior (OTP echoed in every response) instead
+    # of failing loudly. Pydantic now rejects anything but these three at
+    # settings-load time, which happens at import of app.main — i.e. the
+    # app refuses to even start with a bad value.
+    environment: Literal["development", "staging", "production"] = "development"
 
     # CORS
     cors_origins: list[str] | str = ["*"]
@@ -92,6 +100,43 @@ class Settings(BaseSettings):
     # storage (S3/GCS) in production without changing the upload_service
     # API.
     upload_dir: str = "uploads"
+
+    @model_validator(mode="after")
+    def _refuse_insecure_production_config(self) -> "Settings":
+        """Audit fix: both of these previously failed OPEN in production —
+        silently, with no error, no warning, just a live account-takeover
+        hole the moment someone forgot one env var. Settings() is
+        constructed at import of app.main (`settings = get_settings()`
+        runs before the FastAPI app object is even created), so raising
+        here means a misconfigured production deploy refuses to boot at
+        all, instead of serving traffic insecurely."""
+        if self.environment != "production":
+            return self
+        if self.show_otp_on_screen:
+            raise ValueError(
+                "SHOW_OTP_ON_SCREEN=true is not allowed when ENVIRONMENT=production — "
+                "it echoes every requested OTP back in the API response (same as "
+                "development mode), a full account-takeover hole for any mobile "
+                "number. Set it to false before deploying."
+            )
+        has_sender = bool(
+            self.twilio_messaging_service_sid or self.twilio_from_number or self.twilio_phone_number
+        )
+        if not (self.twilio_account_sid and self.twilio_auth_token and has_sender):
+            raise ValueError(
+                "ENVIRONMENT=production requires Twilio to be fully configured "
+                "(TWILIO_ACCOUNT_SID, TWILIO_AUTH_TOKEN, and either "
+                "TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM_NUMBER) — without it, "
+                "sms_service.send_otp_sms silently falls back to logging every "
+                "resident's real OTP in plaintext. Configure Twilio before deploying."
+            )
+        if self.cors_origins == ["*"]:
+            raise ValueError(
+                "CORS_ORIGINS defaults to '*' (every origin) and is still unset — "
+                "set it to your real frontend origin(s) (comma-separated) before "
+                "deploying with ENVIRONMENT=production."
+            )
+        return self
 
 
 @lru_cache

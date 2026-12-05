@@ -58,7 +58,7 @@ async def test_otp_verify_wrong_code_fails(client: AsyncClient, db_session: Asyn
     await _create_active_user(db_session, society_id, mobile, [Role.RESIDENT])
 
     from app.services.otp_service import request_otp as _req
-    await _req(mobile)
+    await _req(mobile, "test-ip")
 
     resp = await client.post("/api/v1/auth/otp/verify", json={"mobile": mobile, "otp": "000000"})
     assert resp.status_code == 401
@@ -70,13 +70,54 @@ async def test_otp_lockout_after_max_attempts(client: AsyncClient, db_session: A
     await _create_active_user(db_session, society_id, mobile, [Role.RESIDENT])
 
     from app.services.otp_service import request_otp as _req
-    await _req(mobile)
+    await _req(mobile, "test-ip")
 
     for _ in range(5):
         await client.post("/api/v1/auth/otp/verify", json={"mobile": mobile, "otp": "000000"})
 
+    # Lockout is now scoped to (mobile, client_ip) — the HTTP test client's
+    # own IP (whatever httpx's ASGI transport reports, consistently across
+    # these calls within this one test) must be the one that tripped it.
     resp = await client.post("/api/v1/auth/otp/request", json={"mobile": mobile})
     assert resp.status_code == 429
+
+
+async def test_otp_lockout_is_scoped_per_ip_not_just_mobile(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Security fix: previously an attacker who merely knew a victim's
+    mobile number could lock the real owner out for 15 minutes by
+    deliberately submitting 5 wrong OTP guesses — the lockout was keyed
+    by mobile alone. Scoping it to (mobile, client_ip) means only the
+    guessing IP is locked; the legitimate owner, verifying from their own
+    IP, is unaffected."""
+    from fastapi import HTTPException
+
+    from app.services import otp_service
+
+    mobile = "9000000094"
+    society_id = two_societies_with_admins["a"]["society_id"]
+    await _create_active_user(db_session, society_id, mobile, [Role.RESIDENT])
+
+    await otp_service.request_otp(mobile, "attacker-ip")
+
+    for _ in range(5):
+        assert await otp_service.verify_otp(mobile, "000000", "attacker-ip") is False
+
+    # The attacking IP is now locked out, even for a FRESH request.
+    with pytest.raises(HTTPException) as exc_info:
+        await otp_service.request_otp(mobile, "attacker-ip")
+    assert exc_info.value.status_code == 429
+
+    # The real owner, from a different IP, can still request and verify a
+    # brand-new OTP — completely unaffected by the attacker's lockout.
+    # (The 60s request cooldown is intentionally mobile-only, not
+    # IP-scoped — it protects the owner's phone from SMS spam regardless
+    # of which IP is doing it — so clear it here to simulate that cooldown
+    # having already elapsed, same as it would in real time.)
+    await get_redis().delete(otp_service._cooldown_key(mobile))
+    real_otp = await otp_service.request_otp(mobile, "owner-ip")
+    assert await otp_service.verify_otp(mobile, real_otp, "owner-ip") is True
 
 
 async def test_otp_request_rate_limited(client: AsyncClient, db_session: AsyncSession, two_societies_with_admins):

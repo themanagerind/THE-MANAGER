@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import ComplaintStatus, Role
 from app.models.identity import UserRole
 from app.models.operations import Complaint, ComplaintAssignment, ComplaintRating
+from app.services import notification_service
 from app.services.scope_service import resident_owns_or_rents_property, subadmin_has_scope_over_property, user_has_active_role
 
 
@@ -84,6 +85,11 @@ async def update_status(
     complaint = await get_complaint(db, society_id, complaint_id)
     await _assert_subadmin_scope(db, society_id, actor_role, actor_id, complaint)
     complaint.status = new_status
+    # Audit fix: the Resident who raised this was never told it moved —
+    # most relevant for RESOLVED/CLOSED, which they're actively waiting on.
+    await notification_service.notify_complaint_status_changed(
+        db, society_id, complaint.resident_id, complaint.title, new_status.value
+    )
     await db.commit()
     await db.refresh(complaint)
     return complaint
@@ -120,6 +126,9 @@ async def assign_complaint(
     )
     db.add(assignment)
     complaint.status = ComplaintStatus.IN_PROGRESS
+    # Audit fix: the Manager previously had no way to know they'd been
+    # assigned new work short of happening to open the Complaints tab.
+    await notification_service.notify_complaint_assigned(db, society_id, assigned_to, complaint.title)
     await db.commit()
     await db.refresh(assignment)
     return assignment

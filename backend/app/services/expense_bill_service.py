@@ -21,6 +21,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.models.enums import Decision, ExpenseBillStatus
 from app.models.governance import ExpenseBill, ExpenseBillApproval
 from app.schemas.expense_bill import ExpenseBillCreateIn
+from app.services import notification_service
 from app.services.scope_service import active_subadmin_ids
 
 
@@ -203,6 +204,10 @@ async def decide_approval(
         # A single reject is immediate and final (Section 23) — no need to
         # wait for the rest of the Sub-admins.
         bill.status = ExpenseBillStatus.REJECTED
+        # Audit fix: the Manager who drafted this never learned it was
+        # rejected — a mandatory reason exists above, but it never reached
+        # them.
+        await notification_service.notify_expense_bill_decided(db, society_id, bill.created_by, bill.title, False)
     else:
         detail = await status_detail(db, bill)
         if detail["active_subadmin_count"] > 0 and detail["approve_count"] >= detail["active_subadmin_count"]:
@@ -213,6 +218,10 @@ async def decide_approval(
             # heading and an amount capped at bill.amount — this bill just
             # becomes visible there once APPROVED, nothing more happens
             # here automatically.
+            # Audit fix: same as the reject path above — only fires once
+            # the bill actually reaches APPROVED, not on every partial
+            # Sub-admin approval along the way.
+            await notification_service.notify_expense_bill_decided(db, society_id, bill.created_by, bill.title, True)
 
     await db.commit()
     await db.refresh(approval)
