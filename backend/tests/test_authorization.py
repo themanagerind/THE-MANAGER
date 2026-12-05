@@ -325,10 +325,12 @@ async def test_subadmin_cannot_see_amenity_bookings_outside_scope(
     booking_a = AmenityBooking(
         society_id=society_id, amenity_id=amenity.id, property_id=prop_in_a.id, resident_id=resident.id,
         booking_date=date.today(), start_time=time(10, 0), end_time=time(11, 0), status="PENDING",
+        idempotency_key=uuid.uuid4(),
     )
     booking_b = AmenityBooking(
         society_id=society_id, amenity_id=amenity.id, property_id=prop_in_b.id, resident_id=resident.id,
         booking_date=date.today(), start_time=time(12, 0), end_time=time(13, 0), status="PENDING",
+        idempotency_key=uuid.uuid4(),
     )
     db_session.add_all([booking_a, booking_b])
     await db_session.commit()

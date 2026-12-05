@@ -6,6 +6,7 @@ for the second Resident to know the slot was already taken until an Admin
 eventually decided one of them (the bug this fixes). Also covers the new
 GET /amenities/{id}/slots endpoint a Resident uses to see what's already
 booked before submitting a request."""
+import uuid
 from datetime import date, datetime, timezone
 
 import pytest
@@ -50,6 +51,43 @@ async def _seed_property_and_residents(db_session: AsyncSession, society_id, cou
     return prop, residents
 
 
+async def test_amenity_booking_create_is_idempotent_per_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Offline-queue rollout (second write converted after Complaints): a
+    queued create replayed with the SAME idempotency_key after it already
+    succeeded must be a safe 409, not a second booking. A different key
+    for a genuinely different (non-overlapping) slot is a new booking."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+
+    resp = await client.post("/api/v1/amenities", json={"name": "Gym"}, headers=admin_headers)
+    amenity_id = resp.json()["id"]
+    prop, residents = await _seed_property_and_residents(db_session, society_id, 1)
+    headers = auth_headers(residents[0].id, society_id, Role.RESIDENT, [Role.RESIDENT])
+
+    key = str(uuid.uuid4())
+    body = {
+        "amenity_id": amenity_id, "property_id": str(prop.id),
+        "booking_date": TOMORROW, "start_time": "16:00:00", "end_time": "17:00:00",
+        "idempotency_key": key,
+    }
+
+    resp = await client.post("/api/v1/amenities/bookings", json=body, headers=headers)
+    assert resp.status_code == 200
+
+    resp = await client.post("/api/v1/amenities/bookings", json=body, headers=headers)
+    assert resp.status_code == 409
+
+    resp = await client.post(
+        "/api/v1/amenities/bookings",
+        json={**body, "start_time": "18:00:00", "end_time": "19:00:00", "idempotency_key": str(uuid.uuid4())},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+
 async def test_overlapping_slot_is_rejected_with_409(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
@@ -70,6 +108,7 @@ async def test_overlapping_slot_is_rejected_with_409(
         json={
             "amenity_id": amenity_id, "property_id": str(prop.id),
             "booking_date": TOMORROW, "start_time": "10:00:00", "end_time": "11:00:00",
+            "idempotency_key": str(uuid.uuid4()),
         },
         headers=first_headers,
     )
@@ -81,6 +120,7 @@ async def test_overlapping_slot_is_rejected_with_409(
         json={
             "amenity_id": amenity_id, "property_id": str(prop.id),
             "booking_date": TOMORROW, "start_time": "10:30:00", "end_time": "11:30:00",
+            "idempotency_key": str(uuid.uuid4()),
         },
         headers=second_headers,
     )
@@ -92,6 +132,7 @@ async def test_overlapping_slot_is_rejected_with_409(
         json={
             "amenity_id": amenity_id, "property_id": str(prop.id),
             "booking_date": TOMORROW, "start_time": "11:00:00", "end_time": "12:00:00",
+            "idempotency_key": str(uuid.uuid4()),
         },
         headers=second_headers,
     )
@@ -123,6 +164,7 @@ async def test_occupied_slots_endpoint_shows_taken_times_without_resident_identi
         json={
             "amenity_id": amenity_id, "property_id": str(prop.id),
             "booking_date": TOMORROW, "start_time": "09:00:00", "end_time": "10:00:00",
+            "idempotency_key": str(uuid.uuid4()),
         },
         headers=first_headers,
     )
@@ -159,6 +201,7 @@ async def test_two_pending_bookings_for_the_same_slot_cannot_both_be_approved(
         json={
             "amenity_id": amenity_id, "property_id": str(prop.id),
             "booking_date": TOMORROW, "start_time": "14:00:00", "end_time": "15:00:00",
+            "idempotency_key": str(uuid.uuid4()),
         },
         headers=first_headers,
     )
@@ -173,7 +216,7 @@ async def test_two_pending_bookings_for_the_same_slot_cannot_both_be_approved(
     other = AmenityBooking(
         society_id=society_id, amenity_id=amenity_id, property_id=prop.id, resident_id=residents[1].id,
         booking_date=date(2026, 9, 25), start_time=time_cls(14, 0), end_time=time_cls(15, 0),
-        status=BookingStatus.PENDING,
+        status=BookingStatus.PENDING, idempotency_key=uuid.uuid4(),
     )
     db_session.add(other)
     await db_session.commit()

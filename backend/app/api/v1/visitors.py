@@ -59,7 +59,7 @@ async def pre_approve(
 ) -> VisitorOut:
     visitor = await visitor_service.pre_approve(
         db, current.society_id, current.user_id, body.property_id, body.visitor_name,
-        body.visitor_mobile, body.visit_date, body.purpose, body.approval_type,
+        body.visitor_mobile, body.visit_date, body.purpose, body.idempotency_key, body.approval_type,
     )
     return VisitorOut.model_validate(visitor)
 

@@ -1,4 +1,5 @@
 import { apiClient } from "@/api/client";
+import { enqueue } from "@/api/offlineQueue";
 import type { VisitorApprovalType, VisitorStatus, WalkInRequestStatus } from "@/types/enums";
 
 export interface VisitorOut {
@@ -101,7 +102,25 @@ async function entryExitFormData(photo?: File | null): Promise<FormData> {
 }
 
 export const visitorsApi = {
-  preApprove: (input: VisitorPreApproveInput) => apiClient.post<VisitorOut>("/visitors", input),
+  /** Offline-queue rollout (third write converted after Complaints and
+   * Amenity bookings) — same pattern as paymentsApi.submit: the
+   * idempotency_key already included guarantees a safe replay once
+   * connectivity returns. Guard's entry/exit/walk-in endpoints below
+   * are multipart (photo upload) and are NOT queued — out of scope for
+   * this pass. */
+  preApprove: async (input: VisitorPreApproveInput) => {
+    const body = { ...input, idempotency_key: crypto.randomUUID() };
+    try {
+      return await apiClient.post<VisitorOut>("/visitors", body);
+    } catch (e) {
+      const isNetworkError = !(e as { response?: unknown })?.response;
+      if (isNetworkError && !navigator.onLine) {
+        await enqueue("post", "/visitors", body);
+        return { data: null, queued: true } as unknown as { data: VisitorOut };
+      }
+      throw e;
+    }
+  },
   mine: (skip = 0, limit = 20) =>
     apiClient.get<Page<VisitorOut>>("/visitors/mine", { params: { skip, limit } }),
   updateStatus: (id: string, status: Extract<VisitorStatus, "EXPECTED" | "CANCELLED">) =>

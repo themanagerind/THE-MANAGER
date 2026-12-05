@@ -11,6 +11,7 @@ import json
 import logging
 import uuid
 from datetime import datetime, timezone
+from urllib.parse import urlparse
 
 from pywebpush import WebPushException, webpush
 from sqlalchemy import select
@@ -20,6 +21,32 @@ from app.core.config import get_settings
 from app.models.notifications import PushSubscription
 
 logger = logging.getLogger("app.push")
+
+# Security fix (audit finding): a client-supplied subscription.endpoint
+# was stored and later trusted as-is — send_push_to_user makes an
+# outbound HTTP request to whatever URL is on the row. With no check,
+# a malicious user could register an internal/private URL as their own
+# "subscription endpoint" and have the server SSRF itself the next time
+# anyone pushes to that user (e.g. a Guard marking their visitor's
+# entry). Restricted to the handful of real browser push vendors.
+_ALLOWED_PUSH_ENDPOINT_HOSTS = {
+    "fcm.googleapis.com",  # Chrome, Edge (Chromium), Opera, Samsung Internet
+    "updates.push.services.mozilla.com",  # Firefox
+    "web.push.apple.com",  # Safari / WebKit
+}
+_ALLOWED_PUSH_ENDPOINT_SUFFIXES = (
+    ".notify.windows.com",  # legacy Edge / WNS — vendor uses per-region subdomains
+)
+
+
+def is_allowed_push_endpoint(endpoint: object) -> bool:
+    if not isinstance(endpoint, str) or not endpoint:
+        return False
+    parsed = urlparse(endpoint)
+    if parsed.scheme != "https" or not parsed.hostname:
+        return False
+    host = parsed.hostname.lower()
+    return host in _ALLOWED_PUSH_ENDPOINT_HOSTS or host.endswith(_ALLOWED_PUSH_ENDPOINT_SUFFIXES)
 
 
 def _send_one(subscription_data: str, payload: dict, vapid_private_key: str, vapid_claims_sub: str) -> None:

@@ -73,12 +73,20 @@ async function readAll(): Promise<QueuedRequest[]> {
   return withStore("readonly", (store) => store.getAll() as IDBRequest<QueuedRequest[]>);
 }
 
+/** User-requested: a queued write previously looked identical to an
+ * online success at submission time — the resident had no way to tell
+ * "saved locally, not yet on the server" from "done". Broadcast so
+ * OfflineQueueBanner can show that distinction immediately, not just
+ * once flushQueue() later resolves it. */
+export const QUEUED_EVENT_NAME = "hs:offline-queue-added";
+
 export async function enqueue(method: QueuedRequest["method"], url: string, body: unknown): Promise<void> {
   const entry: QueuedRequest = {
     id: crypto.randomUUID(), method, url, body, queuedAt: new Date().toISOString(),
     userId: tokenStorage.getUserId(),
   };
   await withStore("readwrite", (store) => store.add(entry));
+  window.dispatchEvent(new CustomEvent(QUEUED_EVENT_NAME));
 }
 
 /** Counts only the CURRENTLY logged-in user's own queued items — not a

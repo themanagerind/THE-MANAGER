@@ -18,6 +18,9 @@ class VisitorPreApproveIn(BaseModel):
     # (user-requested): for a recurring visitor (domestic help, driver) —
     # approved once, Guard can mark entry/exit repeatedly after this.
     approval_type: VisitorApprovalType = VisitorApprovalType.ONE_TIME
+    # Offline-queue dedupe key (Section 37 pattern) — a queued create
+    # replayed after already succeeding is a safe 409, not a duplicate.
+    idempotency_key: uuid.UUID
 
 
 class VisitorOut(BaseModel):

@@ -1,4 +1,5 @@
 import { apiClient } from "@/api/client";
+import { enqueue } from "@/api/offlineQueue";
 import type { BookingStatus } from "@/types/enums";
 
 export interface AmenityOut {
@@ -50,7 +51,23 @@ export const amenitiesApi = {
   create: (name: string, description?: string) => apiClient.post<AmenityOut>("/amenities", { name, description }),
   bookings: (skip = 0, limit = 20) =>
     apiClient.get<Page<AmenityBookingOut>>("/amenities/bookings", { params: { skip, limit } }),
-  createBooking: (input: BookingCreateInput) => apiClient.post<AmenityBookingOut>("/amenities/bookings", input),
+  /** Offline-queue rollout (second write converted after Complaints) —
+   * same pattern as paymentsApi.submit/complaintsApi.create: the
+   * idempotency_key already included guarantees a safe replay once
+   * connectivity returns. */
+  createBooking: async (input: BookingCreateInput) => {
+    const body = { ...input, idempotency_key: crypto.randomUUID() };
+    try {
+      return await apiClient.post<AmenityBookingOut>("/amenities/bookings", body);
+    } catch (e) {
+      const isNetworkError = !(e as { response?: unknown })?.response;
+      if (isNetworkError && !navigator.onLine) {
+        await enqueue("post", "/amenities/bookings", body);
+        return { data: null, queued: true } as unknown as { data: AmenityBookingOut };
+      }
+      throw e;
+    }
+  },
   occupiedSlots: (amenityId: string, bookingDate: string) =>
     apiClient.get<AmenitySlotOut[]>(`/amenities/${amenityId}/slots`, { params: { booking_date: bookingDate } }),
   decideBooking: (id: string, approve: boolean) =>

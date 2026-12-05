@@ -4,6 +4,7 @@ Resident notification service — Phase 1 in-app notifications
 to be run by scripts/generate_overdue_notifications.py (cron, no in-app
 scheduler exists); everything else backs the Resident-facing bell icon.
 """
+import json
 import uuid
 from datetime import date, datetime, timezone
 
@@ -137,7 +138,20 @@ async def save_push_subscription(
     """Idempotent — re-subscribing the same device (e.g. after the
     browser silently refreshed its push endpoint, or the Resident just
     un-revoked by granting permission again) un-revokes the existing row
-    instead of erroring on ux_push_subscriptions_active."""
+    instead of erroring on ux_push_subscriptions_active.
+
+    Security fix (audit finding): reject anything whose endpoint isn't a
+    known browser push vendor BEFORE storing it — send_push_to_user later
+    makes an outbound HTTP request to this exact URL with no further
+    checks, so an unvalidated endpoint here is a stored SSRF waiting for
+    the next push (see push_service.is_allowed_push_endpoint)."""
+    try:
+        endpoint = json.loads(subscription_data).get("endpoint")
+    except (json.JSONDecodeError, AttributeError):
+        endpoint = None
+    if not push_service.is_allowed_push_endpoint(endpoint):
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unrecognized push subscription endpoint")
+
     existing = (
         await db.execute(
             select(PushSubscription).where(

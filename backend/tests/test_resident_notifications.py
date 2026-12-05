@@ -245,7 +245,7 @@ async def test_resident_can_subscribe_and_unsubscribe_push(
     headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
 
     body = {
-        "subscription": {"endpoint": "https://fcm.example/abc", "keys": {"p256dh": "x", "auth": "y"}},
+        "subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/abc", "keys": {"p256dh": "x", "auth": "y"}},
         "platform": "WEB",
     }
     resp = await client.post("/api/v1/notifications/push-subscriptions", json=body, headers=headers)
@@ -262,6 +262,43 @@ async def test_resident_can_subscribe_and_unsubscribe_push(
     assert subscription.revoked_at is not None
 
 
+@pytest.mark.parametrize(
+    "endpoint",
+    [
+        "http://169.254.169.254/latest/meta-data/",  # cloud metadata, not even https
+        "https://169.254.169.254/latest/meta-data/",
+        "https://localhost:6379/",
+        "https://internal-service.example.com/webhook",  # real host, just not a push vendor
+        "not-a-url",
+        "",
+    ],
+)
+async def test_subscribing_with_an_unrecognized_endpoint_is_rejected(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, endpoint
+):
+    """Security fix (audit finding): a client-chosen subscription.endpoint
+    is later trusted as the destination of a server-made outbound HTTP
+    request (push_service.send_push_to_user) — storing an internal/
+    private URL here would be a stored SSRF. Only known browser push
+    vendors are accepted."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop = await _seed_property(db_session, society_id)
+    resident = await _seed_resident(db_session, society_id, prop.id, "9400000099")
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+
+    resp = await client.post(
+        "/api/v1/notifications/push-subscriptions",
+        json={"subscription": {"endpoint": endpoint, "keys": {"p256dh": "x", "auth": "y"}}},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+
+    count = (
+        await db_session.execute(select(PushSubscription).where(PushSubscription.user_id == resident.id))
+    ).scalars().all()
+    assert count == []
+
+
 async def test_resubscribing_the_same_device_unrevokes_instead_of_duplicating(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
@@ -269,7 +306,7 @@ async def test_resubscribing_the_same_device_unrevokes_instead_of_duplicating(
     prop = await _seed_property(db_session, society_id)
     resident = await _seed_resident(db_session, society_id, prop.id, "9400000002")
     headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
-    body = {"subscription": {"endpoint": "https://fcm.example/same", "keys": {"p256dh": "x", "auth": "y"}}}
+    body = {"subscription": {"endpoint": "https://fcm.googleapis.com/fcm/send/same", "keys": {"p256dh": "x", "auth": "y"}}}
 
     await client.post("/api/v1/notifications/push-subscriptions", json=body, headers=headers)
     await client.post("/api/v1/notifications/push-subscriptions/unsubscribe", json=body, headers=headers)
