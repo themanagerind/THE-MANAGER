@@ -11,6 +11,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -61,6 +62,11 @@ class Society(Base, UUIDPKMixin, TimestampMixin):
     # CHECK below since a lone coordinate is meaningless.
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
+    # User-requested: Platform Owner can lock this society's Admin out of
+    # adding/editing Wings/Rows/Flats themselves (property_service.
+    # create_location/create_property check this) — defaults True so
+    # every existing society keeps today's behavior unchanged.
+    admin_can_manage_properties: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
 
     __table_args__ = (
         CheckConstraint(
