@@ -23,6 +23,7 @@ export function AdminStaff() {
   const [role, setRole] = useState<"MANAGER" | "SECURITY_GUARD">("MANAGER");
   const [error, setError] = useState<string | null>(null);
   const [dailyTasksFor, setDailyTasksFor] = useState<StaffOut | null>(null);
+  const [assignTaskFor, setAssignTaskFor] = useState<StaffOut | null>(null);
 
   const staffQueryKey = ["admin", "staff"];
   const staffQuery = useQuery({
@@ -113,13 +114,22 @@ export function AdminStaff() {
                 render: (s) => (
                   <div className="flex justify-end gap-3">
                     {s.role === "MANAGER" && (
-                      <button
-                        type="button"
-                        onClick={() => setDailyTasksFor(s)}
-                        className="text-xs text-navy underline"
-                      >
-                        Daily Tasks
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() => setAssignTaskFor(s)}
+                          className="text-xs text-navy underline"
+                        >
+                          Assign Task
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setDailyTasksFor(s)}
+                          className="text-xs text-navy underline"
+                        >
+                          Daily Tasks
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -141,7 +151,115 @@ export function AdminStaff() {
       {dailyTasksFor && (
         <DailyTasksModal manager={dailyTasksFor} onClose={() => setDailyTasksFor(null)} />
       )}
+
+      {assignTaskFor && (
+        <AssignTaskModal manager={assignTaskFor} onClose={() => setAssignTaskFor(null)} />
+      )}
     </div>
+  );
+}
+
+/**
+ * Audit finding: POST /manager-todos (Role.ADMIN) had no frontend caller
+ * anywhere — Admin could only set a Manager's RECURRING daily checklist
+ * (DailyTasksModal above), with no way to hand them a single one-off task
+ * for just today, which the endpoint (and its own code comment on the
+ * daily-tasks flow — "instead of Admin calling assign every single day")
+ * implies was meant to exist alongside it.
+ */
+function AssignTaskModal({ manager, onClose }: { manager: StaffOut; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const today = new Date().toISOString().slice(0, 10);
+  const [taskSuggestionId, setTaskSuggestionId] = useState("");
+  const [taskDate, setTaskDate] = useState(today);
+  const [newTaskTitle, setNewTaskTitle] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const suggestionsQuery = useQuery({
+    queryKey: ["admin", "task-suggestions"],
+    queryFn: () => managerTodosApi.taskSuggestions().then((r) => r.data),
+  });
+
+  const addTask = useMutation({
+    mutationFn: (title: string) => managerTodosApi.addTaskSuggestion(title),
+    onSuccess: (res) => {
+      setNewTaskTitle("");
+      setTaskSuggestionId(res.data.id);
+      void queryClient.invalidateQueries({ queryKey: ["admin", "task-suggestions"] });
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't add this task.")),
+  });
+
+  const assign = useMutation({
+    mutationFn: () => managerTodosApi.assign(manager.id, taskSuggestionId, taskDate),
+    onSuccess: onClose,
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't assign this task.")),
+  });
+
+  return (
+    <Modal open onClose={onClose} title={`Assign a task — ${manager.full_name}`}>
+      <div className="space-y-4">
+        <p className="text-sm text-navy-muted">
+          A single task for just this date — for something that repeats, use Daily Tasks instead.
+        </p>
+
+        {suggestionsQuery.isLoading && <Loader />}
+        {suggestionsQuery.isError && (
+          <ErrorState message="Couldn't load tasks." onRetry={() => suggestionsQuery.refetch()} />
+        )}
+
+        {suggestionsQuery.data && (
+          <div>
+            <label className="block text-sm text-navy-muted mb-1">Task</label>
+            <select
+              className="w-full px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+              value={taskSuggestionId}
+              onChange={(e) => setTaskSuggestionId(e.target.value)}
+            >
+              <option value="">Select a task…</option>
+              {suggestionsQuery.data.map((t) => (
+                <option key={t.id} value={t.id}>{t.title}</option>
+              ))}
+            </select>
+          </div>
+        )}
+
+        <div className="flex gap-2 items-end">
+          <div className="flex-1">
+            <Input
+              label="Or add a new task"
+              value={newTaskTitle}
+              onChange={(e) => setNewTaskTitle(e.target.value)}
+              placeholder="e.g. Repaint the gate"
+            />
+          </div>
+          <Button
+            variant="secondary"
+            loading={addTask.isPending}
+            disabled={!newTaskTitle.trim()}
+            onClick={() => addTask.mutate(newTaskTitle.trim())}
+          >
+            Add
+          </Button>
+        </div>
+
+        <Input
+          label="Date"
+          type="date"
+          value={taskDate}
+          onChange={(e) => setTaskDate(e.target.value)}
+        />
+
+        {error && <p className="text-sm text-danger">{error}</p>}
+
+        <div className="flex justify-end gap-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button loading={assign.isPending} disabled={!taskSuggestionId || !taskDate} onClick={() => assign.mutate()}>
+            Assign
+          </Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
