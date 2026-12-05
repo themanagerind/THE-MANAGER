@@ -4,6 +4,8 @@ import { useAuth } from "@/auth/AuthContext";
 import { usersApi } from "@/api/users";
 import { residentsApi } from "@/api/residents";
 import { propertiesApi, type PropertyOut, type PropertyResidentLink } from "@/api/properties";
+import { notificationsApi } from "@/api/notifications";
+import { subscribeToPush } from "@/push/subscribe";
 import { Loader, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
@@ -77,6 +79,8 @@ export function Profile() {
       </div>
 
       {activeRole && AVATAR_ROLES.has(activeRole) && <ProfilePhotoSection hasAvatar={profile.has_avatar} />}
+
+      <PushNotificationsSection />
 
       <div className="space-y-4 rounded border border-line bg-paper p-4">
         <Input
@@ -191,6 +195,94 @@ function ProfilePhotoSection({ hasAvatar }: { hasAvatar: boolean }) {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+/**
+ * Audit finding: subscribeToPush() (first wired into the permissions
+ * onboarding modal) had a working unsubscribe path on both the backend
+ * (POST /notifications/push-subscriptions/unsubscribe) and the frontend
+ * API client (notificationsApi.unsubscribePush) — but nothing in the UI
+ * ever called it. Once a Resident/Guard/etc. subscribed, there was no
+ * way to turn push back off short of blocking the site in browser
+ * settings. Generic across every role (push_subscriptions.user_id isn't
+ * Resident-only), so it lives on the shared Profile page.
+ */
+function PushNotificationsSection() {
+  const [supported, setSupported] = useState(true);
+  const [loading, setLoading] = useState(true);
+  const [permission, setPermission] = useState<NotificationPermission>("default");
+  const [subscribed, setSubscribed] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  useEffect(() => {
+    const vapidKey = import.meta.env.VITE_WEB_PUSH_VAPID_PUBLIC_KEY;
+    if (!vapidKey || !("Notification" in window) || !("serviceWorker" in navigator) || !("PushManager" in window)) {
+      setSupported(false);
+      setLoading(false);
+      return;
+    }
+    setPermission(Notification.permission);
+    void navigator.serviceWorker.ready.then(async (registration) => {
+      const sub = await registration.pushManager.getSubscription();
+      setSubscribed(!!sub);
+      setLoading(false);
+    });
+  }, []);
+
+  async function handleToggle() {
+    setBusy(true);
+    setError(null);
+    try {
+      if (subscribed) {
+        const registration = await navigator.serviceWorker.ready;
+        const sub = await registration.pushManager.getSubscription();
+        if (sub) {
+          // Capture the subscription's shape before unsubscribing —
+          // the backend matches on it to mark the row revoked.
+          const subscriptionJson = sub.toJSON();
+          await sub.unsubscribe();
+          await notificationsApi.unsubscribePush(subscriptionJson);
+        }
+        setSubscribed(false);
+      } else {
+        const ok = await subscribeToPush();
+        setPermission(Notification.permission);
+        setSubscribed(ok);
+        if (!ok) setError("Couldn't enable push notifications on this device.");
+      }
+    } catch {
+      setError("Something went wrong — try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  if (!supported || loading) return null;
+
+  return (
+    <div className="flex items-center justify-between gap-4 rounded border border-line bg-paper p-4">
+      <div>
+        <p className="text-sm font-medium text-ink">Push notifications</p>
+        <p className="text-xs text-navy-muted mt-0.5">
+          {permission === "denied"
+            ? "Blocked in your browser's site settings — enable it there to turn this on."
+            : subscribed
+              ? "On for this device."
+              : "Off — you'll only see notifications inside the app."}
+        </p>
+        {error && <p className="text-xs text-danger mt-1">{error}</p>}
+      </div>
+      <Button
+        variant="secondary"
+        loading={busy}
+        disabled={permission === "denied"}
+        onClick={() => void handleToggle()}
+      >
+        {subscribed ? "Turn off" : "Turn on"}
+      </Button>
     </div>
   );
 }
