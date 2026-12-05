@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.background import spawn_background
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal
+from app.core.rate_limit import enforce_rate_limit
 from app.models.enums import NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 from app.models.identity import Property, PropertyResident
 from app.models.notifications import ResidentNotification
@@ -264,6 +265,14 @@ async def list_visitors_for_guard(db: AsyncSession, society_id: uuid.UUID) -> li
 _WALK_IN_RESEND_INTERVAL_SECONDS = 15
 _WALK_IN_MAX_ATTEMPTS = 6  # ~75s of resends — "ring until acknowledged" window
 
+# Audit finding (review of functions whose effect should reach more than
+# one place): CLAUDE.md names rate limiting on sensitive actions, and a
+# walk-in request repeatedly pushes every Resident on a flat — with none,
+# one Guard account could ring a flat indefinitely. Same 30/hour magnitude
+# already used for sub-admin permission changes.
+_WALK_IN_CREATE_MAX_PER_HOUR = 30
+_WALK_IN_CREATE_RATE_WINDOW_SECONDS = 3600
+
 
 def walk_in_response_token(request_id: uuid.UUID, resident_id: uuid.UUID) -> str:
     """Deterministic, keyed by the server's own JWT secret — lets a
@@ -279,6 +288,11 @@ async def create_walk_in_request(
     db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str,
     photo_key: str | None = None, latitude: float | None = None, longitude: float | None = None,
 ) -> tuple[VisitorWalkInRequest, str, list[uuid.UUID]]:
+    await enforce_rate_limit(
+        f"walk_in_create:rate:{guard_id}", _WALK_IN_CREATE_MAX_PER_HOUR, _WALK_IN_CREATE_RATE_WINDOW_SECONDS,
+        "Too many walk-in requests — try again in an hour",
+    )
+
     prop = (
         await db.execute(
             select(Property).where(Property.society_id == society_id, Property.house_number == house_number)

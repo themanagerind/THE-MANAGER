@@ -5,6 +5,7 @@ import asyncio
 from datetime import date, datetime, timezone
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -348,6 +349,33 @@ async def test_guard_create_walk_in_request_notifies_the_resident(
     ).scalars().all()
     assert len(notifications) == 1
     assert "Pizza Delivery" in notifications[0].message
+
+
+async def test_walk_in_request_creation_is_rate_limited_per_guard(
+    db_session: AsyncSession, two_societies_with_admins
+):
+    """Audit finding: a Guard account could otherwise ring a flat's push
+    indefinitely (CLAUDE.md names rate limiting on sensitive actions —
+    this endpoint had none). Calls the service directly, same as
+    test_resident_allowing_walk_in_request_creates_an_entered_visitor,
+    so the notification resend loop never gets spawned here."""
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, _resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000031")
+
+    statuses = []
+    for _ in range(visitor_service._WALK_IN_CREATE_MAX_PER_HOUR + 1):
+        try:
+            await visitor_service.create_walk_in_request(
+                db_session, society_id, guard.id, prop.house_number, "Repeat Visitor"
+            )
+            statuses.append(200)
+        except HTTPException as exc:
+            statuses.append(exc.status_code)
+
+    assert statuses[-1] == 429
 
 
 async def test_guard_create_walk_in_request_unknown_house_number_404(
