@@ -4,6 +4,7 @@ from datetime import date, time
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import BookingStatus, Role
@@ -46,7 +47,7 @@ async def list_amenities(db: AsyncSession, society_id: uuid.UUID) -> list[Amenit
 
 async def create_booking(
     db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, amenity_id: uuid.UUID,
-    property_id: uuid.UUID, booking_date, start_time, end_time,
+    property_id: uuid.UUID, booking_date, start_time, end_time, idempotency_key: uuid.UUID,
 ) -> AmenityBooking:
     # CRITICAL fix (audit round-8): a Resident could previously book against
     # ANY property in their society, not just one they're linked to.
@@ -72,8 +73,16 @@ async def create_booking(
     booking = AmenityBooking(
         society_id=society_id, amenity_id=amenity_id, property_id=property_id, resident_id=resident_id,
         booking_date=booking_date, start_time=start_time, end_time=end_time, status=BookingStatus.PENDING,
+        idempotency_key=idempotency_key,
     )
     db.add(booking)
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Duplicate submission (idempotency key already used)"
+        ) from exc
     await db.commit()
     await db.refresh(booking)
     return booking

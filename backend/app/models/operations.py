@@ -403,6 +403,13 @@ class AmenityBooking(Base, UUIDPKMixin, TimestampMixin):
     approved_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+    # Offline-queue dedupe key (same pattern as Payment/Complaint
+    # idempotency_key) — a queued create replayed after it already
+    # succeeded is a safe 409, not a duplicate booking. Note: a 409 here
+    # can ALSO come from the overlapping-slot check below (a genuinely
+    # different conflict, not a replay) — same narrow 409-handling
+    # tradeoff the offline queue already accepts for Payments.
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
 
     __table_args__ = (
         CheckConstraint("start_time < end_time", name="ck_amenity_bookings_time_range"),
@@ -421,4 +428,5 @@ class AmenityBooking(Base, UUIDPKMixin, TimestampMixin):
             ["users.society_id", "users.id"],
             name="fk_amenity_bookings_society_resident",
         ),
+        UniqueConstraint("resident_id", "idempotency_key", name="ux_amenity_bookings_resident_idempotency"),
     )

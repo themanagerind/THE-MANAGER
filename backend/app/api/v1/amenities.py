@@ -70,7 +70,7 @@ async def create_booking(
 ) -> AmenityBookingOut:
     booking = await amenity_service.create_booking(
         db, current.society_id, current.user_id, body.amenity_id, body.property_id,
-        body.booking_date, body.start_time, body.end_time,
+        body.booking_date, body.start_time, body.end_time, body.idempotency_key,
     )
     return AmenityBookingOut.model_validate(booking)
 

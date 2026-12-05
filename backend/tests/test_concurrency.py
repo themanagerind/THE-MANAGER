@@ -233,7 +233,7 @@ async def test_concurrent_decide_booking_never_double_approves_overlapping_slots
         "/api/v1/amenities/bookings",
         json={
             "amenity_id": amenity_id, "property_id": str(properties[0].id), "booking_date": "2026-10-01",
-            "start_time": "10:00:00", "end_time": "11:00:00",
+            "start_time": "10:00:00", "end_time": "11:00:00", "idempotency_key": str(uuid.uuid4()),
         },
         headers=resident0_headers,
     )
@@ -250,6 +250,7 @@ async def test_concurrent_decide_booking_never_double_approves_overlapping_slots
         society_id=society_id, amenity_id=uuid.UUID(amenity_id), property_id=properties[1].id,
         resident_id=residents[1].id, booking_date=date(2026, 10, 1),
         start_time=time_cls(10, 30), end_time=time_cls(11, 30), status="PENDING",
+        idempotency_key=uuid.uuid4(),
     )
     db_session.add(other)
     await db_session.commit()

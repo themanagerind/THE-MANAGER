@@ -28,6 +28,9 @@ class AmenityBookingCreateIn(BaseModel):
     booking_date: date
     start_time: time
     end_time: time
+    # Offline-queue dedupe key (Section 37 pattern) — a queued create
+    # replayed after already succeeding is a safe 409, not a duplicate.
+    idempotency_key: uuid.UUID
 
     @model_validator(mode="after")
     def _time_range(self) -> "AmenityBookingCreateIn":
