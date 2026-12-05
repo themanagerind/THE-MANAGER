@@ -617,6 +617,7 @@ function UnitsStep({
                     societyId={societyId}
                     unit={u}
                     locationId={selectedLocationId}
+                    unitPrefix={unitPrefix}
                     houseType={isWing ? "FLAT" : "BUNGALOW"}
                     floors={floors}
                     onChanged={onUnitsChanged}
@@ -666,18 +667,27 @@ function UnitsStep({
 }
 
 function ExistingUnitRow({
-  societyId, unit, locationId, houseType, floors, onChanged,
+  societyId, unit, locationId, unitPrefix, houseType, floors, onChanged,
 }: {
   societyId: string;
   unit: PropertyOut;
   locationId: string;
+  unitPrefix: string;
   houseType: HouseType;
   floors: number[];
   onChanged: () => void;
 }) {
   const isWing = houseType === "FLAT";
   const [editing, setEditing] = useState(false);
-  const [houseNumber, setHouseNumber] = useState(unit.house_number);
+  // User-reported: editing used to save house_number exactly as typed,
+  // with no Wing/Row prefix enforced — unlike adding a new unit (which
+  // always prefixes). Editing "12" to "23" saved literally "23" instead
+  // of "B1-23". Pre-filling with the suffix only (stripping the prefix
+  // if it's already there) and re-adding it on save fixes new edits, and
+  // also self-heals an old un-prefixed number the next time it's edited.
+  const [houseNumber, setHouseNumber] = useState(
+    unit.house_number.startsWith(unitPrefix) ? unit.house_number.slice(unitPrefix.length) : unit.house_number
+  );
   const [floorNumber, setFloorNumber] = useState(unit.floor_number != null ? String(unit.floor_number) : "");
   const [floorsAboveGround, setFloorsAboveGround] = useState(String(unit.floors_above_ground));
   const [error, setError] = useState<string | null>(null);
@@ -685,7 +695,8 @@ function ExistingUnitRow({
   const save = useMutation({
     mutationFn: () =>
       societiesApi.updateProperty(
-        societyId, unit.id, locationId, houseNumber.trim(), houseType, isWing ? Number(floorNumber) : undefined
+        societyId, unit.id, locationId, `${unitPrefix}${houseNumber.trim()}`, houseType,
+        isWing ? Number(floorNumber) : undefined
       ),
     onSuccess: () => {
       setEditing(false);
@@ -769,7 +780,9 @@ function ExistingUnitRow({
           <button
             type="button"
             onClick={() => {
-              setHouseNumber(unit.house_number);
+              setHouseNumber(
+                unit.house_number.startsWith(unitPrefix) ? unit.house_number.slice(unitPrefix.length) : unit.house_number
+              );
               setFloorNumber(unit.floor_number != null ? String(unit.floor_number) : "");
               setError(null);
               setEditing(true);
@@ -830,12 +843,21 @@ function ExistingUnitRow({
   return (
     <li className="space-y-1 px-3 py-1.5 border border-navy rounded">
       <div className="flex gap-2 items-center">
-        <input
-          value={houseNumber}
-          onChange={(e) => setHouseNumber(e.target.value)}
-          autoFocus
-          className="flex-1 px-2 py-1 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-        />
+        <div className="flex flex-1 min-w-0">
+          {unitPrefix && (
+            <span className="px-2 py-1 border border-r-0 border-line rounded-l text-sm text-navy-muted bg-paper whitespace-nowrap overflow-hidden text-ellipsis max-w-[40%]">
+              {unitPrefix}
+            </span>
+          )}
+          <input
+            value={houseNumber}
+            onChange={(e) => setHouseNumber(e.target.value)}
+            autoFocus
+            className={`flex-1 min-w-0 px-2 py-1 border border-line text-sm text-ink bg-white focus:border-navy ${
+              unitPrefix ? "rounded-r" : "rounded"
+            }`}
+          />
+        </div>
         {isWing && (
           <select
             value={floorNumber}
