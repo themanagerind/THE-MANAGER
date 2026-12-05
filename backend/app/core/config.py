@@ -136,6 +136,26 @@ class Settings(BaseSettings):
                 "set it to your real frontend origin(s) (comma-separated) before "
                 "deploying with ENVIRONMENT=production."
             )
+        if len(self.jwt_secret_key) < 32 or self.jwt_secret_key in (
+            "change-this-to-any-long-random-string",  # .env.example's own placeholder
+            "secret", "changeme", "change-me", "password", "jwt_secret_key",
+        ):
+            raise ValueError(
+                "JWT_SECRET_KEY is missing, too short, or still the .env.example "
+                "placeholder — every access/refresh token is forgeable with a "
+                "known or guessable secret. Set it to a long, random string "
+                "(e.g. `openssl rand -hex 32`) before deploying with "
+                "ENVIRONMENT=production."
+            )
+        for name, url in (("DATABASE_URL", self.database_url), ("REDIS_URL", self.redis_url)):
+            if "localhost" in url or "127.0.0.1" in url:
+                raise ValueError(
+                    f"{name} still points at localhost/127.0.0.1 with "
+                    "ENVIRONMENT=production — this is almost always a forgotten "
+                    "repoint to the real production host. Set it to your real "
+                    "production host (in docker-compose.prod.yml, that's the "
+                    "service name, e.g. `postgres`/`redis`, not localhost)."
+                )
         return self
 
 
