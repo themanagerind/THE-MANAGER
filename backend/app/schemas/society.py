@@ -127,12 +127,19 @@ class SocietyOut(BaseModel):
     latitude: float | None
     longitude: float | None
     created_at: datetime
+    # User-requested: whether this society's Admin can add/edit Wings/
+    # Rows/Flats themselves — a Platform Owner toggle, defaults True.
+    admin_can_manage_properties: bool
 
     model_config = {"from_attributes": True}
 
 
 class SocietyStatusUpdateIn(BaseModel):
     status: SocietyStatus
+
+
+class AdminPropertyMappingPermissionIn(BaseModel):
+    admin_can_manage_properties: bool
 
 
 class SocietyReportOut(BaseModel):

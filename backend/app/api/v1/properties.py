@@ -24,7 +24,7 @@ never the society's account-entries/balance ledger.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
@@ -37,9 +37,23 @@ from app.schemas.property import (
     SocietyLocationCreateIn,
     SocietyLocationOut,
 )
-from app.services import property_service
+from app.services import property_service, society_service
 
 router = APIRouter(prefix="/properties", tags=["properties"])
+
+
+async def _assert_admin_can_manage_properties(db: AsyncSession, society_id: uuid.UUID) -> None:
+    """User-requested: Platform Owner can lock a society's Admin out of
+    adding Wings/Rows/Flats themselves (society.admin_can_manage_
+    properties) — Platform Owner's own equivalent writes go through
+    society_service's separate add_society_location/add_society_property,
+    never through here, so this never blocks them."""
+    society = await society_service.get_society(db, society_id)
+    if not society.admin_can_manage_properties:
+        raise HTTPException(
+            status.HTTP_403_FORBIDDEN,
+            "The Platform Owner has turned off property mapping for Admins on this society",
+        )
 
 
 @router.post("/locations", response_model=SocietyLocationOut)
@@ -48,6 +62,7 @@ async def create_location(
     db: Annotated[AsyncSession, Depends(get_db)],
     current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
 ) -> SocietyLocationOut:
+    await _assert_admin_can_manage_properties(db, current.society_id)
     location = await property_service.create_location(db, current.society_id, body)
     return SocietyLocationOut.model_validate(location)
 
@@ -72,6 +87,7 @@ async def create_property(
     db: Annotated[AsyncSession, Depends(get_db)],
     current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
 ) -> PropertyOut:
+    await _assert_admin_can_manage_properties(db, current.society_id)
     prop = await property_service.create_property(db, current.society_id, body)
     return PropertyOut.model_validate(prop)
 
