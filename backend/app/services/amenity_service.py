@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import BookingStatus, Role
 from app.models.operations import Amenity, AmenityBooking
+from app.services import notification_service
 from app.services.scope_service import resident_owns_or_rents_property, subadmin_has_scope_over_property
 
 # A slot still counts as taken while it's awaiting a decision — otherwise
@@ -200,6 +201,15 @@ async def decide_booking(
 
     booking.status = BookingStatus.APPROVED if approve else BookingStatus.REJECTED
     booking.approved_by = decider_id
+
+    # Audit fix: the Resident who requested this slot was never told it
+    # had been decided — risk of a no-show/confusion at the gate for a
+    # rejection they never saw.
+    amenity = await db.get(Amenity, booking.amenity_id)
+    await notification_service.notify_amenity_booking_decided(
+        db, society_id, booking.resident_id, amenity.name if amenity else "amenity", approve
+    )
+
     await db.commit()
     await db.refresh(booking)
     return booking

@@ -6,15 +6,18 @@ for the second Resident to know the slot was already taken until an Admin
 eventually decided one of them (the bug this fixes). Also covers the new
 GET /amenities/{id}/slots endpoint a Resident uses to see what's already
 booked before submitting a request."""
+import asyncio
 import uuid
 from datetime import date, datetime, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import HouseType, LocationType, RelationshipType, Role, UserStatus
 from app.models.identity import Property, PropertyResident, SocietyLocation, User, UserRole
+from app.models.notifications import ResidentNotification
 from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -86,6 +89,69 @@ async def test_amenity_booking_create_is_idempotent_per_resident(
         headers=headers,
     )
     assert resp.status_code == 200
+
+
+async def test_booking_decision_notifies_the_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """Audit finding: decide_booking flipped a booking to APPROVED/
+    REJECTED with no notification to the Resident who requested it —
+    risk of a no-show/confusion at the gate for a rejection they
+    never saw."""
+    from app.services import notification_service
+
+    sent = []
+
+    async def _fake_send_push(db, user_id, payload):
+        sent.append((user_id, payload))
+
+    monkeypatch.setattr(notification_service.push_service, "send_push_to_user", _fake_send_push)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+
+    resp = await client.post("/api/v1/amenities", json={"name": "Clubhouse"}, headers=admin_headers)
+    amenity_id = resp.json()["id"]
+    prop, residents = await _seed_property_and_residents(db_session, society_id, 1)
+    resident = residents[0]
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+
+    resp = await client.post(
+        "/api/v1/amenities/bookings",
+        json={
+            "amenity_id": amenity_id, "property_id": str(prop.id),
+            "booking_date": TOMORROW, "start_time": "20:00:00", "end_time": "21:00:00",
+            "idempotency_key": str(uuid.uuid4()),
+        },
+        headers=headers,
+    )
+    booking_id = resp.json()["id"]
+
+    resp = await client.post(
+        f"/api/v1/amenities/bookings/{booking_id}/decision", json={"approve": False}, headers=admin_headers
+    )
+    assert resp.status_code == 200
+
+    notifications = (
+        await db_session.execute(
+            select(ResidentNotification).where(
+                ResidentNotification.resident_id == resident.id,
+                ResidentNotification.type == "AMENITY_BOOKING_DECIDED",
+            )
+        )
+    ).scalars().all()
+    assert len(notifications) == 1
+    assert "Clubhouse" in notifications[0].message
+    assert "rejected" in notifications[0].message
+
+    for _ in range(50):
+        if sent:
+            break
+        await asyncio.sleep(0.01)
+    assert len(sent) == 1
+    assert sent[0][0] == resident.id
+    assert sent[0][1]["type"] == "AMENITY_BOOKING_DECIDED"
 
 
 async def test_overlapping_slot_is_rejected_with_409(

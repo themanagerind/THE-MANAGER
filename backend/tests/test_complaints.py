@@ -6,15 +6,18 @@ outside that scope (a Sub-admin is a promoted Resident and keeps that
 dual identity — Section 6). Either way: once, only after it's actually
 RESOLVED/CLOSED, and it can never be changed afterward (no update/
 delete endpoint exists)."""
+import asyncio
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import HouseType, LocationType, RelationshipType, Role, UserStatus
 from app.models.identity import Property, PropertyResident, SocietyLocation, SubAdminScope, User, UserRole
+from app.models.notifications import ResidentNotification
 from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -98,6 +101,101 @@ async def test_complaint_create_is_idempotent_per_resident(
         "/api/v1/complaints", json={**body, "idempotency_key": str(uuid.uuid4())}, headers=resident_headers
     )
     assert resp.status_code == 200
+
+
+async def test_assigning_a_complaint_notifies_the_manager(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """Audit finding: assign_complaint flipped the complaint to
+    IN_PROGRESS and created the assignment row, but never told the
+    Manager they had new work."""
+    from app.services import notification_service
+
+    sent = []
+
+    async def _fake_send_push(db, user_id, payload):
+        sent.append((user_id, payload))
+
+    monkeypatch.setattr(notification_service.push_service, "send_push_to_user", _fake_send_push)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resident, manager, prop = await _seed_resident_manager_and_complaint(db_session, society_id, admin_id)
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+
+    await _create_and_assign_complaint(client, resident_headers, admin_headers, prop.id, manager.id)
+
+    notifications = (
+        await db_session.execute(
+            select(ResidentNotification).where(
+                ResidentNotification.resident_id == manager.id,
+                ResidentNotification.type == "COMPLAINT_ASSIGNED",
+            )
+        )
+    ).scalars().all()
+    assert len(notifications) == 1
+    assert "Leaky tap" in notifications[0].message
+
+    for _ in range(50):
+        if sent:
+            break
+        await asyncio.sleep(0.01)
+    assert len(sent) == 1
+    assert sent[0][0] == manager.id
+    assert sent[0][1]["type"] == "COMPLAINT_ASSIGNED"
+
+
+async def test_resolving_a_complaint_notifies_the_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """Audit finding: update_status (including the RESOLVED/CLOSED
+    transition the Resident is actively waiting on) never told the
+    Resident who raised it."""
+    from app.services import notification_service
+
+    sent = []
+
+    async def _fake_send_push(db, user_id, payload):
+        sent.append((user_id, payload))
+
+    monkeypatch.setattr(notification_service.push_service, "send_push_to_user", _fake_send_push)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resident, manager, prop = await _seed_resident_manager_and_complaint(db_session, society_id, admin_id)
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+
+    complaint_id = await _create_and_assign_complaint(client, resident_headers, admin_headers, prop.id, manager.id)
+
+    resp = await client.patch(
+        f"/api/v1/complaints/{complaint_id}/status", json={"status": "RESOLVED"}, headers=admin_headers
+    )
+    assert resp.status_code == 200
+
+    notifications = (
+        await db_session.execute(
+            select(ResidentNotification).where(
+                ResidentNotification.resident_id == resident.id,
+                ResidentNotification.type == "COMPLAINT_STATUS_CHANGED",
+            )
+        )
+    ).scalars().all()
+    assert len(notifications) == 1
+    assert "Resolved" in notifications[0].message
+
+    # _create_and_assign_complaint above also fires its own
+    # COMPLAINT_ASSIGNED push (asserted separately in
+    # test_assigning_a_complaint_notifies_the_manager) — filter to this
+    # status-change push specifically.
+    for _ in range(50):
+        if any(p["type"] == "COMPLAINT_STATUS_CHANGED" for _, p in sent):
+            break
+        await asyncio.sleep(0.01)
+    status_pushes = [(u, p) for u, p in sent if p["type"] == "COMPLAINT_STATUS_CHANGED"]
+    assert len(status_pushes) == 1
+    assert status_pushes[0][0] == resident.id
 
 
 async def test_resident_can_rate_manager_after_complaint_resolved(

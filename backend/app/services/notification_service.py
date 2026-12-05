@@ -89,6 +89,19 @@ async def generate_overdue_notifications(db: AsyncSession) -> int:
     return created
 
 
+async def _push_notification(user_id: uuid.UUID, notification_type: str, title: str, body: str) -> None:
+    """Shared by every notify_* below — fire-and-forget via
+    spawn_background so a slow/failed push never delays the caller's own
+    response, and on its own session since it outlives this request's
+    transaction (same pattern first established for notify_visitor_entered,
+    factored out here so the audit's own finding — notifications only ever
+    existed for the visitor module — doesn't repeat this boilerplate a
+    fourth and fifth time)."""
+    async with AsyncSessionLocal() as push_db:
+        await push_service.send_push_to_user(push_db, user_id, {"type": notification_type, "title": title, "body": body})
+        await push_db.commit()
+
+
 async def notify_visitor_entered(
     db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, visitor_name: str
 ) -> None:
@@ -102,34 +115,92 @@ async def notify_visitor_entered(
     commit here.
 
     Also pushes (same "notification miss ho jaata hai" reasoning as the
-    walk-in bell) — fire-and-forget via spawn_background so a slow/failed
-    push never delays the Guard's own entry-marking response, and on its
-    own session since it outlives this request's transaction."""
+    walk-in bell) — see _push_notification above."""
+    title = "Visitor arrived"
+    message = f"{visitor_name} has arrived at the gate."
     db.add(
         ResidentNotification(
             society_id=society_id,
             resident_id=resident_id,
             type=NotificationType.VISITOR_ENTERED,
-            title="Visitor arrived",
-            message=f"{visitor_name} has arrived at the gate.",
+            title=title,
+            message=message,
             related_due_id=None,
             created_at=datetime.now(timezone.utc),
         )
     )
-    spawn_background(_push_visitor_entered(resident_id, visitor_name))
+    spawn_background(_push_notification(resident_id, "VISITOR_ENTERED", title, message))
 
 
-async def _push_visitor_entered(resident_id: uuid.UUID, visitor_name: str) -> None:
-    async with AsyncSessionLocal() as push_db:
-        await push_service.send_push_to_user(
-            push_db, resident_id,
-            {
-                "type": "VISITOR_ENTERED",
-                "title": "Visitor arrived",
-                "body": f"{visitor_name} has arrived at the gate.",
-            },
+async def notify_complaint_assigned(
+    db: AsyncSession, society_id: uuid.UUID, manager_id: uuid.UUID, complaint_title: str
+) -> None:
+    """Audit finding: assign_complaint flipped a complaint to IN_PROGRESS
+    and created the ComplaintAssignment row, but never told the Manager
+    they now have new work — they'd only find out by happening to open
+    the Complaints tab. Caller (complaint_service) commits."""
+    title = "New complaint assigned"
+    message = f'You have been assigned: "{complaint_title}"'
+    db.add(
+        ResidentNotification(
+            society_id=society_id, resident_id=manager_id, type=NotificationType.COMPLAINT_ASSIGNED,
+            title=title, message=message, related_due_id=None, created_at=datetime.now(timezone.utc),
         )
-        await push_db.commit()
+    )
+    spawn_background(_push_notification(manager_id, "COMPLAINT_ASSIGNED", title, message))
+
+
+async def notify_complaint_status_changed(
+    db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, complaint_title: str, new_status: str
+) -> None:
+    """Audit finding: update_status (including the RESOLVED/CLOSED
+    transition the Resident is actively waiting on) never told the
+    Resident who raised it. Caller (complaint_service) commits."""
+    title = "Complaint update"
+    message = f'"{complaint_title}" is now {new_status.replace("_", " ").title()}.'
+    db.add(
+        ResidentNotification(
+            society_id=society_id, resident_id=resident_id, type=NotificationType.COMPLAINT_STATUS_CHANGED,
+            title=title, message=message, related_due_id=None, created_at=datetime.now(timezone.utc),
+        )
+    )
+    spawn_background(_push_notification(resident_id, "COMPLAINT_STATUS_CHANGED", title, message))
+
+
+async def notify_amenity_booking_decided(
+    db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, amenity_name: str, approved: bool
+) -> None:
+    """Audit finding: decide_booking flipped a booking to APPROVED/
+    REJECTED with no notification to the Resident who requested it — risk
+    of a no-show/confusion at the gate for a same-week rejection they
+    never saw. Caller (amenity_service) commits."""
+    title = "Booking decision"
+    message = f"Your {amenity_name} booking was {'approved' if approved else 'rejected'}."
+    db.add(
+        ResidentNotification(
+            society_id=society_id, resident_id=resident_id, type=NotificationType.AMENITY_BOOKING_DECIDED,
+            title=title, message=message, related_due_id=None, created_at=datetime.now(timezone.utc),
+        )
+    )
+    spawn_background(_push_notification(resident_id, "AMENITY_BOOKING_DECIDED", title, message))
+
+
+async def notify_expense_bill_decided(
+    db: AsyncSession, society_id: uuid.UUID, manager_id: uuid.UUID, bill_title: str, approved: bool
+) -> None:
+    """Audit finding: decide_approval flipped a Manager-drafted bill to
+    APPROVED/REJECTED (REJECT always carries a mandatory reason) with no
+    notification back to the Manager who drafted it. Caller
+    (expense_bill_service) commits."""
+    title = "Expense bill decision"
+    message = f'Your draft "{bill_title}" was {"approved" if approved else "rejected"}.'
+    db.add(
+        ResidentNotification(
+            society_id=society_id, resident_id=manager_id, type=NotificationType.EXPENSE_BILL_DECIDED,
+            title=title, message=message, related_due_id=None, created_at=datetime.now(timezone.utc),
+        )
+    )
+    spawn_background(_push_notification(manager_id, "EXPENSE_BILL_DECIDED", title, message))
 
 
 async def save_push_subscription(
