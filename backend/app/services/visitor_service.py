@@ -7,6 +7,7 @@ from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.background import spawn_background
@@ -33,7 +34,7 @@ _ALLOWED_TRANSITIONS: dict[VisitorStatus, set[VisitorStatus]] = {
 async def pre_approve(
     db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, property_id: uuid.UUID,
     visitor_name: str, visitor_mobile: str | None, visit_date, purpose: str | None,
-    approval_type: VisitorApprovalType = VisitorApprovalType.ONE_TIME,
+    idempotency_key: uuid.UUID, approval_type: VisitorApprovalType = VisitorApprovalType.ONE_TIME,
 ) -> Visitor:
     # CRITICAL fix (audit round-8): a Resident could previously pre-approve
     # a visitor against ANY property in their society, not just their own.
@@ -46,8 +47,16 @@ async def pre_approve(
         society_id=society_id, property_id=property_id, resident_id=resident_id,
         visitor_name=visitor_name, visitor_mobile=visitor_mobile, visit_date=visit_date,
         status=VisitorStatus.PRE_APPROVED, purpose=purpose, approval_type=approval_type,
+        idempotency_key=idempotency_key,
     )
     db.add(visitor)
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Duplicate submission (idempotency key already used)"
+        ) from exc
     await db.commit()
     await db.refresh(visitor)
     return visitor
@@ -388,10 +397,15 @@ async def respond_to_walk_in_request(
     request.resolved_at = datetime.now(timezone.utc)
 
     if decision == "ALLOW":
+        # Not Resident-initiated via the offline queue (this is the
+        # server-side result of allowing a Guard's walk-in request), so
+        # idempotency_key only needs to satisfy the column — never read
+        # back for dedup purposes here.
         visitor = Visitor(
             society_id=request.society_id, property_id=request.property_id, resident_id=resident_id,
             visitor_name=request.visitor_name, visitor_mobile=None, visit_date=date.today(),
             status=VisitorStatus.ENTERED, approval_type=VisitorApprovalType.ONE_TIME,
+            idempotency_key=uuid.uuid4(),
         )
         db.add(visitor)
         await db.flush()

@@ -252,6 +252,10 @@ class Visitor(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         nullable=False,
         default=VisitorApprovalType.ONE_TIME,
     )
+    # Offline-queue dedupe key (same pattern as Payment/Complaint/
+    # AmenityBooking.idempotency_key) — a queued pre-approve replayed
+    # after it already succeeded is a safe 409, not a duplicate visitor.
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -264,6 +268,7 @@ class Visitor(Base, UUIDPKMixin, CreatedAtOnlyMixin):
             ["users.society_id", "users.id"],
             name="fk_visitors_society_resident",
         ),
+        UniqueConstraint("resident_id", "idempotency_key", name="ux_visitors_resident_idempotency"),
         # Allowed transitions (Section 49.13, service-level):
         # PRE_APPROVED -> EXPECTED -> ENTERED -> EXITED
         # PRE_APPROVED -> CANCELLED ; EXPECTED -> CANCELLED

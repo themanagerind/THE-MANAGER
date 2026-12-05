@@ -2,6 +2,7 @@
 before this; only Resident's-own (/mine) and Guard's restricted
 projection (/guard-view) existed."""
 import asyncio
+import uuid
 from datetime import date, datetime, timezone
 
 import pytest
@@ -56,6 +57,31 @@ async def _seed_resident_with_visitor(db_session: AsyncSession, society_id):
     return prop, resident
 
 
+async def test_visitor_pre_approve_is_idempotent_per_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Offline-queue rollout (third write converted after Complaints and
+    Amenity bookings): a queued pre-approve replayed with the SAME
+    idempotency_key after it already succeeded must be a safe 409, not
+    a duplicate visitor. A different key is a genuinely new visitor."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    key = str(uuid.uuid4())
+    body = {"property_id": str(prop.id), "visitor_name": "Courier Guy", "visit_date": date.today().isoformat(), "idempotency_key": key}
+
+    resp = await client.post("/api/v1/visitors", json=body, headers=resident_headers)
+    assert resp.status_code == 200
+
+    resp = await client.post("/api/v1/visitors", json=body, headers=resident_headers)
+    assert resp.status_code == 409
+
+    resp = await client.post(
+        "/api/v1/visitors", json={**body, "idempotency_key": str(uuid.uuid4())}, headers=resident_headers
+    )
+    assert resp.status_code == 200
+
+
 async def test_admin_can_list_all_visitors_in_society(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
@@ -67,7 +93,8 @@ async def test_admin_can_list_all_visitors_in_society(
     resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Courier Guy", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Courier Guy", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     assert resp.status_code == 200
@@ -88,7 +115,8 @@ async def test_admin_visitor_list_scoped_to_own_society(
     resident_headers = auth_headers(resident.id, fixtures["a"]["society_id"], Role.RESIDENT, [Role.RESIDENT])
     await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Courier Guy", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Courier Guy", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
 
@@ -113,7 +141,8 @@ async def test_one_time_visitor_entry_then_exit_is_terminal(
 
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Courier", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Courier", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     visitor_id = resp.json()["id"]
@@ -150,7 +179,7 @@ async def test_all_time_visitor_can_enter_and_exit_repeatedly(
         "/api/v1/visitors",
         json={
             "property_id": str(prop.id), "visitor_name": "Maid", "visit_date": date.today().isoformat(),
-            "approval_type": "ALL_TIME",
+            "approval_type": "ALL_TIME", "idempotency_key": str(uuid.uuid4()),
         },
         headers=resident_headers,
     )
@@ -184,7 +213,7 @@ async def test_all_time_visitor_cannot_double_enter_without_exit(
         "/api/v1/visitors",
         json={
             "property_id": str(prop.id), "visitor_name": "Driver", "visit_date": date.today().isoformat(),
-            "approval_type": "ALL_TIME",
+            "approval_type": "ALL_TIME", "idempotency_key": str(uuid.uuid4()),
         },
         headers=resident_headers,
     )
@@ -217,7 +246,8 @@ async def test_guard_marking_entry_notifies_the_resident(
 
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Amazon Delivery", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Amazon Delivery", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     visitor_id = resp.json()["id"]
@@ -259,7 +289,8 @@ async def test_guard_marking_entry_also_sends_a_push_notification(
 
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Amazon Delivery", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Amazon Delivery", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     visitor_id = resp.json()["id"]
@@ -290,7 +321,7 @@ async def test_guard_view_reflects_approval_type_and_currently_inside(
         "/api/v1/visitors",
         json={
             "property_id": str(prop.id), "visitor_name": "Plumber", "visit_date": date.today().isoformat(),
-            "approval_type": "ALL_TIME",
+            "approval_type": "ALL_TIME", "idempotency_key": str(uuid.uuid4()),
         },
         headers=resident_headers,
     )
@@ -584,7 +615,8 @@ async def test_guard_mark_entry_captures_photo_and_location(
 
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Plumber", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Plumber", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     visitor_id = resp.json()["id"]
@@ -623,7 +655,8 @@ async def test_guard_mark_exit_captures_location(
 
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Electrician", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Electrician", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     visitor_id = resp.json()["id"]
@@ -658,7 +691,8 @@ async def test_unrelated_resident_cannot_view_visitor_logs(
     resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
     resp = await client.post(
         "/api/v1/visitors",
-        json={"property_id": str(prop.id), "visitor_name": "Guest", "visit_date": date.today().isoformat()},
+        json={"property_id": str(prop.id), "visitor_name": "Guest", "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     visitor_id = resp.json()["id"]
