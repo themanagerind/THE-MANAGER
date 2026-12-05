@@ -37,6 +37,7 @@ import { ManagerOverview } from "@/pages/manager/Overview";
 import { ManagerTodos } from "@/pages/manager/Todos";
 import { ManagerComplaints } from "@/pages/manager/Complaints";
 import { ManagerDues } from "@/pages/manager/Dues";
+import { ManagerExpenseBills } from "@/pages/manager/ExpenseBills";
 import { SubAdminOverview } from "@/pages/subadmin/Overview";
 import { SubAdminDues } from "@/pages/subadmin/Dues";
 import { SubAdminExpenseBills } from "@/pages/subadmin/ExpenseBills";
@@ -113,6 +114,7 @@ export function App() {
             <Route path="/manager/todos" element={<ManagerTodos />} />
             <Route path="/manager/complaints" element={<ManagerComplaints />} />
             <Route path="/manager/dues" element={<ManagerDues />} />
+            <Route path="/manager/expense-bills" element={<ManagerExpenseBills />} />
           </Route>
 
           <Route element={<ProtectedRoute allow={["RESIDENT"]} />}>
