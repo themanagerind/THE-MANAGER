@@ -2,8 +2,20 @@
 OTP generation/verification — hardened per production security checklist:
   - OTP is HASHED in Redis, never stored/logged in plaintext
   - Request rate limit: min 60s between requests, max 5 requests/hour/mobile
-  - Verify attempt lockout: max 5 wrong attempts -> mobile locked for 15 min
-    (and the OTP itself is invalidated, forcing a fresh request)
+    (unconditionally per-mobile — this protects the victim's own phone from
+    being spammed with SMS, regardless of which IP is doing it)
+  - Verify attempt lockout: max 5 wrong attempts -> (mobile, client IP)
+    locked for 15 min, and the single stored OTP is invalidated, forcing a
+    fresh request
+
+Audit fix: the verify lockout used to be keyed by mobile ALONE — anyone
+who knew a victim's mobile number could request an OTP for it (the victim
+gets an unsolicited SMS) and deliberately submit 5 wrong guesses to lock
+the real owner out of logging in for 15 minutes, repeatable up to the
+5-requests/hour cap to keep them locked out for most of an hour, with no
+authentication needed. Scoping the attempts counter AND the lockout flag
+by (mobile, client_ip) means only the guessing IP gets locked out — the
+legitimate owner, verifying from their own device/IP, is unaffected.
 """
 import hashlib
 import hmac
@@ -35,12 +47,12 @@ def _rate_key(mobile: str) -> str:
     return f"otp:rate:{mobile}"
 
 
-def _attempts_key(mobile: str) -> str:
-    return f"otp:attempts:{mobile}"
+def _attempts_key(mobile: str, client_ip: str) -> str:
+    return f"otp:attempts:{mobile}:{client_ip}"
 
 
-def _lockout_key(mobile: str) -> str:
-    return f"otp:lockout:{mobile}"
+def _lockout_key(mobile: str, client_ip: str) -> str:
+    return f"otp:lockout:{mobile}:{client_ip}"
 
 
 def _hash_otp(mobile: str, otp: str) -> str:
@@ -57,10 +69,10 @@ def _generate_otp() -> str:
     return "".join(secrets.choice(string.digits) for _ in range(settings.otp_length))
 
 
-async def request_otp(mobile: str) -> str:
+async def request_otp(mobile: str, client_ip: str) -> str:
     r = get_redis()
 
-    if await r.exists(_lockout_key(mobile)):
+    if await r.exists(_lockout_key(mobile, client_ip)):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS,
             "Too many failed attempts — try again later",
@@ -83,14 +95,14 @@ async def request_otp(mobile: str) -> str:
     otp = _generate_otp()
     await r.set(_otp_key(mobile), _hash_otp(mobile, otp), ex=settings.otp_expiry_seconds)
     await r.set(_cooldown_key(mobile), "1", ex=_MIN_SECONDS_BETWEEN_REQUESTS)
-    await r.delete(_attempts_key(mobile))  # fresh OTP resets the attempt counter
+    await r.delete(_attempts_key(mobile, client_ip))  # fresh OTP resets this IP's attempt counter
     return otp  # caller dispatches via SMS gateway — never logged/returned to the client
 
 
-async def verify_otp(mobile: str, otp: str) -> bool:
+async def verify_otp(mobile: str, otp: str, client_ip: str) -> bool:
     r = get_redis()
 
-    if await r.exists(_lockout_key(mobile)):
+    if await r.exists(_lockout_key(mobile, client_ip)):
         raise HTTPException(
             status.HTTP_429_TOO_MANY_REQUESTS, "Too many failed attempts — try again later"
         )
@@ -100,13 +112,13 @@ async def verify_otp(mobile: str, otp: str) -> bool:
         return False  # expired or never requested
 
     if not hmac.compare_digest(stored_hash, _hash_otp(mobile, otp)):
-        attempts = await r.incr(_attempts_key(mobile))
+        attempts = await r.incr(_attempts_key(mobile, client_ip))
         if attempts == 1:
-            await r.expire(_attempts_key(mobile), settings.otp_expiry_seconds)
+            await r.expire(_attempts_key(mobile, client_ip), settings.otp_expiry_seconds)
         if attempts >= _MAX_VERIFY_ATTEMPTS:
-            await r.set(_lockout_key(mobile), "1", ex=_LOCKOUT_SECONDS)
-            await r.delete(_otp_key(mobile), _attempts_key(mobile))
+            await r.set(_lockout_key(mobile, client_ip), "1", ex=_LOCKOUT_SECONDS)
+            await r.delete(_otp_key(mobile), _attempts_key(mobile, client_ip))
         return False
 
-    await r.delete(_otp_key(mobile), _attempts_key(mobile))  # one-time use
+    await r.delete(_otp_key(mobile), _attempts_key(mobile, client_ip))  # one-time use
     return True

@@ -2,7 +2,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -36,8 +36,9 @@ settings = get_settings()
 
 
 @router.post("/otp/request", response_model=OTPRequestOut)
-async def request_otp_endpoint(body: OTPRequestIn) -> OTPRequestOut:
-    otp = await request_otp(body.mobile)
+async def request_otp_endpoint(body: OTPRequestIn, request: Request) -> OTPRequestOut:
+    client_ip = request.client.host if request.client else "unknown"
+    otp = await request_otp(body.mobile, client_ip)
     # Sends via Twilio when configured, otherwise logs (see sms_service).
     await send_otp_sms(body.mobile, otp)
     # Echo the OTP so login works without a working SMS gateway: always in
@@ -50,9 +51,10 @@ async def request_otp_endpoint(body: OTPRequestIn) -> OTPRequestOut:
 
 @router.post("/otp/verify", response_model=OTPVerifyOut)
 async def verify_otp_endpoint(
-    body: OTPVerifyIn, db: Annotated[AsyncSession, Depends(get_db)]
+    body: OTPVerifyIn, request: Request, db: Annotated[AsyncSession, Depends(get_db)]
 ) -> OTPVerifyOut:
-    if not await verify_otp(body.mobile, body.otp):
+    client_ip = request.client.host if request.client else "unknown"
+    if not await verify_otp(body.mobile, body.otp, client_ip):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired OTP")
     return await auth_service.resolve_login(db, body.mobile)
 
