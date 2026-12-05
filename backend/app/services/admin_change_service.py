@@ -446,6 +446,7 @@ async def list_role_history(db: AsyncSession, society_id: uuid.UUID) -> list[dic
             .join(User, User.id == UserRole.user_id)
             .where(User.society_id == society_id, UserRole.role.in_([Role.ADMIN, Role.SUB_ADMIN]))
             .order_by(UserRole.assigned_at.desc())
+            .limit(500)  # same unbounded-response hardening as complaint/society lists
         )
     ).all()
     return [

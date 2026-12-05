@@ -4,11 +4,14 @@ from pathlib import Path
 
 from typing import Annotated
 
+from urllib.parse import urlparse
+
 from fastapi import Depends, FastAPI, Request, status
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
+from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from app.api.v1.account_entries import router as account_entries_router
 from app.api.v1.admin_change import router as admin_change_router
@@ -42,13 +45,49 @@ logger = logging.getLogger("app")
 
 app = FastAPI(title=settings.app_name)
 
+_cors_origins = settings.cors_origins if isinstance(settings.cors_origins, list) else ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins if isinstance(settings.cors_origins, list) else ["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    # Wildcard origins + credentialed requests is a known-bad combo: browsers
+    # forbid it outright (fetch() rejects a credentialed request whose
+    # response carries `Access-Control-Allow-Origin: *`), but some CORS
+    # middlewares — Starlette's included — instead reflect the request's
+    # actual Origin header back verbatim, which quietly defeats the
+    # wildcard's "any origin, but anonymous only" intent. Only allow
+    # credentials once real origin(s) are configured.
+    allow_credentials=_cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Host-header forgery defense-in-depth. No new config: reuses CORS_ORIGINS'
+# hostnames, since the only legitimate Host values in production are the
+# same frontend origin(s) already configured there — and CORS_ORIGINS is
+# already guaranteed non-wildcard in production by _refuse_insecure_
+# production_config. Dev/test keep the unrestricted "*" (no origins
+# configured there), so this never affects local runs or the test client's
+# `Host: test` requests.
+_allowed_hosts = ["*"] if _cors_origins == ["*"] else [urlparse(o).hostname or o for o in _cors_origins]
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
+
+# Pure-JSON API hardening headers — defense-in-depth, not a response to any
+# known exploit here. Content-Security-Policy is skipped on /docs, /redoc,
+# /openapi.json since Swagger/ReDoc load their own JS/CSS from a CDN and a
+# strict policy there would just break the docs UI.
+_DOCS_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
+
+@app.middleware("http")
+async def _security_headers(request: Request, call_next):
+    response = await call_next(request)
+    response.headers["X-Content-Type-Options"] = "nosniff"
+    response.headers["X-Frame-Options"] = "DENY"
+    response.headers["Strict-Transport-Security"] = "max-age=63072000; includeSubDomains"
+    if request.url.path not in _DOCS_PATHS:
+        response.headers["Content-Security-Policy"] = "default-src 'none'"
+    return response
+
 
 app.include_router(auth_router, prefix="/api/v1")
 app.include_router(admins_router, prefix="/api/v1")

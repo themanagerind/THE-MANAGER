@@ -438,8 +438,19 @@ async def signup_society_and_admin(db: AsyncSession, body: SocietySignupIn) -> t
     return society, admin
 
 
+#: Platform-wide and only ever grows (every society onboarded, ever) — same
+#: unbounded-single-response risk as complaint_service's list functions,
+#: same fix: cap at the service layer rather than changing the response
+#: shape to Page[T].
+_MAX_SOCIETIES_PER_LIST = 500
+
+
 async def list_societies(db: AsyncSession) -> list[Society]:
-    return (await db.execute(select(Society))).scalars().all()
+    return (
+        await db.execute(
+            select(Society).order_by(Society.created_at.desc()).limit(_MAX_SOCIETIES_PER_LIST)
+        )
+    ).scalars().all()
 
 
 async def list_society_reports(db: AsyncSession) -> list[dict]:
