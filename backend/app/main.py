@@ -42,10 +42,18 @@ logger = logging.getLogger("app")
 
 app = FastAPI(title=settings.app_name)
 
+_cors_origins = settings.cors_origins if isinstance(settings.cors_origins, list) else ["*"]
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=settings.cors_origins if isinstance(settings.cors_origins, list) else ["*"],
-    allow_credentials=True,
+    allow_origins=_cors_origins,
+    # Wildcard origins + credentialed requests is a known-bad combo: browsers
+    # forbid it outright (fetch() rejects a credentialed request whose
+    # response carries `Access-Control-Allow-Origin: *`), but some CORS
+    # middlewares — Starlette's included — instead reflect the request's
+    # actual Origin header back verbatim, which quietly defeats the
+    # wildcard's "any origin, but anonymous only" intent. Only allow
+    # credentials once real origin(s) are configured.
+    allow_credentials=_cors_origins != ["*"],
     allow_methods=["*"],
     allow_headers=["*"],
 )

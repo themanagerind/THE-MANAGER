@@ -52,16 +52,36 @@ async def get_complaint(db: AsyncSession, society_id: uuid.UUID, complaint_id: u
     return complaint
 
 
+#: Unlike every other list endpoint (payments, visitors, amenities, ...),
+#: this one never adopted `pagination_params`/`Page[T]` and returns the
+#: full result in one response — a society with years of complaint
+#: history would return it all, unbounded, on every list-page load.
+#: Changing the response shape to `Page[T]` is a bigger, frontend-touching
+#: change than this hardening fix calls for, so this just caps the result
+#: at a size no legitimate list view needs, newest-first.
+_MAX_COMPLAINTS_PER_LIST = 500
+
+
 async def list_complaints(db: AsyncSession, society_id: uuid.UUID) -> list[Complaint]:
     """Admin: society-wide. Sub-admin scope filtering happens in the router
     (Section 7: Sub-admin only handles complaints within assigned scope)."""
-    return (await db.execute(select(Complaint).where(Complaint.society_id == society_id))).scalars().all()
+    return (
+        await db.execute(
+            select(Complaint)
+            .where(Complaint.society_id == society_id)
+            .order_by(Complaint.created_at.desc())
+            .limit(_MAX_COMPLAINTS_PER_LIST)
+        )
+    ).scalars().all()
 
 
 async def list_my_complaints(db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID) -> list[Complaint]:
     return (
         await db.execute(
-            select(Complaint).where(Complaint.society_id == society_id, Complaint.resident_id == resident_id)
+            select(Complaint)
+            .where(Complaint.society_id == society_id, Complaint.resident_id == resident_id)
+            .order_by(Complaint.created_at.desc())
+            .limit(_MAX_COMPLAINTS_PER_LIST)
         )
     ).scalars().all()
 
