@@ -29,7 +29,8 @@ async def create(
     current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
 ) -> ComplaintOut:
     complaint = await complaint_service.create_complaint(
-        db, current.society_id, current.user_id, body.property_id, body.category, body.title, body.description
+        db, current.society_id, current.user_id, body.property_id, body.category, body.title, body.description,
+        body.idempotency_key,
     )
     return ComplaintOut.model_validate(complaint)
 

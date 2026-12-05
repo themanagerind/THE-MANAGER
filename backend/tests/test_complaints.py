@@ -6,6 +6,7 @@ outside that scope (a Sub-admin is a promoted Resident and keeps that
 dual identity — Section 6). Either way: once, only after it's actually
 RESOLVED/CLOSED, and it can never be changed afterward (no update/
 delete endpoint exists)."""
+import uuid
 from datetime import datetime, timezone
 
 import pytest
@@ -53,7 +54,10 @@ async def _seed_resident_manager_and_complaint(db_session: AsyncSession, society
 async def _create_and_assign_complaint(client, resident_headers, admin_headers, property_id, manager_id):
     resp = await client.post(
         "/api/v1/complaints",
-        json={"property_id": str(property_id), "category": "Plumbing", "title": "Leaky tap", "description": "Kitchen tap is leaking"},
+        json={
+            "property_id": str(property_id), "category": "Plumbing", "title": "Leaky tap",
+            "description": "Kitchen tap is leaking", "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     assert resp.status_code == 200
@@ -64,6 +68,36 @@ async def _create_and_assign_complaint(client, resident_headers, admin_headers, 
     )
     assert resp.status_code == 200
     return complaint_id
+
+
+async def test_complaint_create_is_idempotent_per_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Offline-queue pilot (audit finding #3): a queued create replayed
+    with the SAME idempotency_key after it already succeeded (e.g. the
+    "online" sync fires twice, or the original response never reached
+    the device) must be a safe 409, not a second complaint. A different
+    key is a genuinely new complaint."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    resident, _manager, prop = await _seed_resident_manager_and_complaint(db_session, society_id, admin_id)
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    key = str(uuid.uuid4())
+    body = {
+        "property_id": str(prop.id), "category": "Plumbing", "title": "Leaky tap",
+        "description": "Kitchen tap is leaking", "idempotency_key": key,
+    }
+
+    resp = await client.post("/api/v1/complaints", json=body, headers=resident_headers)
+    assert resp.status_code == 200
+
+    resp = await client.post("/api/v1/complaints", json=body, headers=resident_headers)
+    assert resp.status_code == 409
+
+    resp = await client.post(
+        "/api/v1/complaints", json={**body, "idempotency_key": str(uuid.uuid4())}, headers=resident_headers
+    )
+    assert resp.status_code == 200
 
 
 async def test_resident_can_rate_manager_after_complaint_resolved(
@@ -160,7 +194,10 @@ async def test_rating_rejected_when_never_assigned_to_a_manager(
 
     resp = await client.post(
         "/api/v1/complaints",
-        json={"property_id": str(prop.id), "category": "Other", "title": "Never assigned", "description": "..."},
+        json={
+            "property_id": str(prop.id), "category": "Other", "title": "Never assigned",
+            "description": "...", "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     complaint_id = resp.json()["id"]

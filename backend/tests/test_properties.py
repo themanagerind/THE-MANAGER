@@ -1,6 +1,7 @@
 """Property lifecycle tests — audit finding: there was no way to mark a
 property INACTIVE, and the shared resident authorization check didn't
 look at property status at all."""
+import uuid
 from datetime import datetime, timezone
 
 import pytest
@@ -75,7 +76,10 @@ async def test_inactive_property_blocks_resident_complaint(
     resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
     resp = await client.post(
         "/api/v1/complaints",
-        json={"property_id": str(prop.id), "category": "Plumbing", "title": "Leak", "description": "Leaking pipe"},
+        json={
+            "property_id": str(prop.id), "category": "Plumbing", "title": "Leak",
+            "description": "Leaking pipe", "idempotency_key": str(uuid.uuid4()),
+        },
         headers=resident_headers,
     )
     assert resp.status_code == 403
