@@ -11,10 +11,13 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.background import spawn_background
+from app.core.db import AsyncSessionLocal
 from app.models.enums import MaintenanceDueStatus, NotificationType, SubscriptionPlatform
 from app.models.identity import PropertyResident
 from app.models.notifications import PushSubscription, ResidentNotification
 from app.models.payments import MaintenanceDue
+from app.services import push_service
 
 
 async def generate_overdue_notifications(db: AsyncSession) -> int:
@@ -95,7 +98,12 @@ async def notify_visitor_entered(
     commit happening in its caller context... except that one commits
     itself since it's a standalone batch job; here the entry/exit
     mutation and this notification belong in the same transaction, so no
-    commit here."""
+    commit here.
+
+    Also pushes (same "notification miss ho jaata hai" reasoning as the
+    walk-in bell) — fire-and-forget via spawn_background so a slow/failed
+    push never delays the Guard's own entry-marking response, and on its
+    own session since it outlives this request's transaction."""
     db.add(
         ResidentNotification(
             society_id=society_id,
@@ -107,6 +115,20 @@ async def notify_visitor_entered(
             created_at=datetime.now(timezone.utc),
         )
     )
+    spawn_background(_push_visitor_entered(resident_id, visitor_name))
+
+
+async def _push_visitor_entered(resident_id: uuid.UUID, visitor_name: str) -> None:
+    async with AsyncSessionLocal() as push_db:
+        await push_service.send_push_to_user(
+            push_db, resident_id,
+            {
+                "type": "VISITOR_ENTERED",
+                "title": "Visitor arrived",
+                "body": f"{visitor_name} has arrived at the gate.",
+            },
+        )
+        await push_db.commit()
 
 
 async def save_push_subscription(

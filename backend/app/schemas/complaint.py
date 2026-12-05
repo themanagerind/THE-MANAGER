@@ -12,6 +12,9 @@ class ComplaintCreateIn(BaseModel):
     category: str
     title: str
     description: str
+    # Offline-queue dedupe key (Section 37 pattern) — a queued create
+    # replayed after already succeeding is a safe 409, not a duplicate.
+    idempotency_key: uuid.UUID
 
 
 class ComplaintOut(BaseModel):

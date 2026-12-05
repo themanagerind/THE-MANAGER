@@ -1,4 +1,5 @@
 import { apiClient } from "@/api/client";
+import { enqueue } from "@/api/offlineQueue";
 import type { ComplaintStatus } from "@/types/enums";
 
 export interface ComplaintOut {
@@ -30,7 +31,24 @@ export interface ComplaintRatingOut {
 }
 
 export const complaintsApi = {
-  create: (input: ComplaintCreateInput) => apiClient.post<ComplaintOut>("/complaints", input),
+  /** Offline-queue pilot (audit finding #3 — most writes bypassed
+   * offlineQueue.ts; Complaints is first since a Resident is most
+   * likely to be offline right when they want to raise one). Same
+   * pattern as paymentsApi.submit: the idempotency_key already included
+   * guarantees a safe replay once connectivity returns. */
+  create: async (input: ComplaintCreateInput) => {
+    const body = { ...input, idempotency_key: crypto.randomUUID() };
+    try {
+      return await apiClient.post<ComplaintOut>("/complaints", body);
+    } catch (e) {
+      const isNetworkError = !(e as { response?: unknown })?.response;
+      if (isNetworkError && !navigator.onLine) {
+        await enqueue("post", "/complaints", body);
+        return { data: null, queued: true } as unknown as { data: ComplaintOut };
+      }
+      throw e;
+    }
+  },
   list: () => apiClient.get<ComplaintOut[]>("/complaints"),
   updateStatus: (id: string, status: ComplaintStatus) =>
     apiClient.patch<ComplaintOut>(`/complaints/${id}/status`, { status }),

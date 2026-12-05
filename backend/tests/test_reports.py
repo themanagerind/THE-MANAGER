@@ -1,5 +1,6 @@
 """Reports tests (v1.5): Monthly Maintenance summary and Manager
 Performance scorecard, scoped correctly per role."""
+import uuid
 from datetime import date, datetime, timedelta, timezone
 
 import pytest
@@ -138,6 +139,7 @@ async def test_manager_performance_aggregates_tasks_complaints_and_ratings(
     complaint = Complaint(
         society_id=society_id, property_id=prop.id, resident_id=resident.id,
         category="Plumbing", title="Leak", description="...", status=ComplaintStatus.RESOLVED,
+        idempotency_key=uuid.uuid4(),
     )
     db_session.add(complaint)
     await db_session.flush()
@@ -176,8 +178,8 @@ async def test_my_complaint_ratings_shows_manager_and_rating_status(
     now = datetime.now(timezone.utc)
     db_session.add(UserRole(user_id=manager.id, role=Role.MANAGER, assigned_at=now))
 
-    resolved = Complaint(society_id=society_id, property_id=prop.id, resident_id=resident.id, category="A", title="Resolved one", description="...", status=ComplaintStatus.RESOLVED)
-    open_one = Complaint(society_id=society_id, property_id=prop.id, resident_id=resident.id, category="B", title="Still open", description="...", status=ComplaintStatus.OPEN)
+    resolved = Complaint(society_id=society_id, property_id=prop.id, resident_id=resident.id, category="A", title="Resolved one", description="...", status=ComplaintStatus.RESOLVED, idempotency_key=uuid.uuid4())
+    open_one = Complaint(society_id=society_id, property_id=prop.id, resident_id=resident.id, category="B", title="Still open", description="...", status=ComplaintStatus.OPEN, idempotency_key=uuid.uuid4())
     db_session.add_all([resolved, open_one])
     await db_session.flush()
     db_session.add(ComplaintAssignment(complaint_id=resolved.id, assigned_to=manager.id, assigned_by=admin_id, assigned_at=now))
@@ -212,8 +214,8 @@ async def test_rateable_complaints_scoped_for_subadmin(
     prop_b, resident_b = await _seed_property_with_resident(db_session, society_id, wing_b, "201")
 
     now = datetime.now(timezone.utc)
-    complaint_a = Complaint(society_id=society_id, property_id=prop_a.id, resident_id=resident_a.id, category="A", title="In scope", description="...", status=ComplaintStatus.RESOLVED)
-    complaint_b = Complaint(society_id=society_id, property_id=prop_b.id, resident_id=resident_b.id, category="B", title="Out of scope", description="...", status=ComplaintStatus.RESOLVED)
+    complaint_a = Complaint(society_id=society_id, property_id=prop_a.id, resident_id=resident_a.id, category="A", title="In scope", description="...", status=ComplaintStatus.RESOLVED, idempotency_key=uuid.uuid4())
+    complaint_b = Complaint(society_id=society_id, property_id=prop_b.id, resident_id=resident_b.id, category="B", title="Out of scope", description="...", status=ComplaintStatus.RESOLVED, idempotency_key=uuid.uuid4())
     db_session.add_all([complaint_a, complaint_b])
     await db_session.flush()
 

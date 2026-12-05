@@ -133,6 +133,10 @@ class Complaint(Base, UUIDPKMixin, TimestampMixin):
         nullable=False,
         default=ComplaintStatus.OPEN,
     )
+    # Offline-queue dedupe key (same pattern as Payment.idempotency_key) —
+    # replaying a queued create that already succeeded is a safe 409, not
+    # a duplicate complaint.
+    idempotency_key: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
 
     __table_args__ = (
         ForeignKeyConstraint(
@@ -145,6 +149,7 @@ class Complaint(Base, UUIDPKMixin, TimestampMixin):
             ["users.society_id", "users.id"],
             name="fk_complaints_society_resident",
         ),
+        UniqueConstraint("resident_id", "idempotency_key", name="ux_complaints_resident_idempotency"),
     )
 
 

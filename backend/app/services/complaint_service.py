@@ -4,6 +4,7 @@ from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import ComplaintStatus, Role
@@ -14,7 +15,7 @@ from app.services.scope_service import resident_owns_or_rents_property, subadmin
 
 async def create_complaint(
     db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID, property_id: uuid.UUID,
-    category: str, title: str, description: str,
+    category: str, title: str, description: str, idempotency_key: uuid.UUID,
 ) -> Complaint:
     # CRITICAL fix (audit round-8): a Resident could previously name ANY
     # property in their own society, not just one they're linked to.
@@ -26,8 +27,16 @@ async def create_complaint(
     complaint = Complaint(
         society_id=society_id, property_id=property_id, resident_id=resident_id,
         category=category, title=title, description=description, status=ComplaintStatus.OPEN,
+        idempotency_key=idempotency_key,
     )
     db.add(complaint)
+    try:
+        await db.flush()
+    except IntegrityError as exc:
+        await db.rollback()
+        raise HTTPException(
+            status.HTTP_409_CONFLICT, "Duplicate submission (idempotency key already used)"
+        ) from exc
     await db.commit()
     await db.refresh(complaint)
     return complaint

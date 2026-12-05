@@ -1,9 +1,11 @@
 """Admin/Sub-admin visitor listing — GET /visitors was missing entirely
 before this; only Resident's-own (/mine) and Guard's restricted
 projection (/guard-view) existed."""
+import asyncio
 from datetime import date, datetime, timezone
 
 import pytest
+from fastapi import HTTPException
 from httpx import AsyncClient
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -234,6 +236,47 @@ async def test_guard_marking_entry_notifies_the_resident(
     assert "Amazon Delivery" in notifications[0].message
 
 
+async def test_guard_marking_entry_also_sends_a_push_notification(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """Audit finding: the in-app row alone can be missed (same "notification
+    miss ho jaata hai" reasoning behind the walk-in bell's push) — entry
+    now also fires a push, fire-and-forget via spawn_background."""
+    from app.services import notification_service
+
+    sent = []
+
+    async def _fake_send_push(db, user_id, payload):
+        sent.append((user_id, payload))
+
+    monkeypatch.setattr(notification_service.push_service, "send_push_to_user", _fake_send_push)
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000030")
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors",
+        json={"property_id": str(prop.id), "visitor_name": "Amazon Delivery", "visit_date": date.today().isoformat()},
+        headers=resident_headers,
+    )
+    visitor_id = resp.json()["id"]
+
+    await client.post(f"/api/v1/visitors/{visitor_id}/entry", headers=guard_headers)
+
+    for _ in range(50):
+        if sent:
+            break
+        await asyncio.sleep(0.01)
+
+    assert len(sent) == 1
+    assert sent[0][0] == resident.id
+    assert sent[0][1]["type"] == "VISITOR_ENTERED"
+    assert "Amazon Delivery" in sent[0][1]["body"]
+
+
 async def test_guard_view_reflects_approval_type_and_currently_inside(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
@@ -306,6 +349,33 @@ async def test_guard_create_walk_in_request_notifies_the_resident(
     ).scalars().all()
     assert len(notifications) == 1
     assert "Pizza Delivery" in notifications[0].message
+
+
+async def test_walk_in_request_creation_is_rate_limited_per_guard(
+    db_session: AsyncSession, two_societies_with_admins
+):
+    """Audit finding: a Guard account could otherwise ring a flat's push
+    indefinitely (CLAUDE.md names rate limiting on sensitive actions —
+    this endpoint had none). Calls the service directly, same as
+    test_resident_allowing_walk_in_request_creates_an_entered_visitor,
+    so the notification resend loop never gets spawned here."""
+    from app.services import visitor_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, _resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000031")
+
+    statuses = []
+    for _ in range(visitor_service._WALK_IN_CREATE_MAX_PER_HOUR + 1):
+        try:
+            await visitor_service.create_walk_in_request(
+                db_session, society_id, guard.id, prop.house_number, "Repeat Visitor"
+            )
+            statuses.append(200)
+        except HTTPException as exc:
+            statuses.append(exc.status_code)
+
+    assert statuses[-1] == 429
 
 
 async def test_guard_create_walk_in_request_unknown_house_number_404(
