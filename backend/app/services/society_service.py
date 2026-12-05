@@ -587,15 +587,20 @@ async def update_society_status(
 
 
 async def update_admin_property_mapping_permission(
-    db: AsyncSession, society_id: uuid.UUID, enabled: bool
+    db: AsyncSession, society_id: uuid.UUID, enabled: bool, updated_by: uuid.UUID
 ) -> Society:
     """User-requested: Platform Owner locks/unlocks whether this
     society's Admin can add/edit Wings/Rows/Flats themselves (checked in
     properties.py's Admin-facing create_location/create_property, never
     the Platform Owner's own add_society_location/add_society_property
-    below, which this flag never restricts)."""
+    below, which this flag never restricts).
+
+    Audit fix: records who/when this was last changed — previously this
+    security-relevant toggle left no trace at all."""
     society = await get_society(db, society_id)
     society.admin_can_manage_properties = enabled
+    society.admin_mapping_updated_by = updated_by
+    society.admin_mapping_updated_at = datetime.now(timezone.utc)
     await db.commit()
     await db.refresh(society)
     return society

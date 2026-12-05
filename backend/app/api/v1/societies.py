@@ -359,6 +359,6 @@ async def update_admin_property_mapping_permission(
     editing Wings/Rows/Flats themselves — Platform Owner's own equivalent
     actions are never affected by this."""
     society = await society_service.update_admin_property_mapping_permission(
-        db, society_id, body.admin_can_manage_properties
+        db, society_id, body.admin_can_manage_properties, current.user_id
     )
     return SocietyOut.model_validate(society)
