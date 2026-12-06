@@ -174,10 +174,10 @@ export function AppShell() {
           <NavLink to="/profile" onClick={() => setMenuOpen(false)} className="block text-sm text-white/80">
             {t("common.myProfile")}
           </NavLink>
-          <button onClick={() => void logout()} className="text-sm text-white/80">
+          <button onClick={() => void logout()} className="block text-sm text-white/80">
             {t("common.logOut")}
           </button>
-          <button onClick={handleLogoutAll} className="text-sm text-white/60">
+          <button onClick={handleLogoutAll} className="block text-sm text-white/60">
             {t("common.logOutAllDevices")}
           </button>
         </div>
