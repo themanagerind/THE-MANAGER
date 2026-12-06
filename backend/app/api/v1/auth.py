@@ -105,6 +105,21 @@ async def logout_endpoint(
     return {"message": "Logged out"}
 
 
+@router.post("/logout-all")
+async def logout_all_endpoint(current: Annotated[CurrentUser, Depends(get_current_user)]) -> dict:
+    """User-requested: "logout from all devices" — unlike /logout, takes
+    no refresh_token (there's no single session to target) and revokes
+    EVERY refresh token this user holds (auth_service.logout's
+    refresh_jti=None branch -> token_service.revoke_all_for_user), plus
+    blocklists the access token used to authenticate this very call, same
+    as a normal logout. Any other device's access token keeps working
+    until it naturally expires (same JWT-can't-be-individually-recalled
+    constraint as a single logout) but can no longer refresh once it
+    does, since its refresh token is now revoked too."""
+    await auth_service.logout(current.user_id, None, current.access_jti, current.access_exp)
+    return {"message": "Logged out from all devices"}
+
+
 @router.get("/me", response_model=CurrentUserOut)
 async def get_me(current: Annotated[CurrentUser, Depends(get_current_user)]) -> CurrentUserOut:
     # Deliberately NOT `return current` (audit finding) — CurrentUser also

@@ -24,6 +24,8 @@
   "common": {
     "myProfile": "My Profile",
     "logOut": "Log out",
+    "logOutAllDevices": "Log out from all devices",
+    "logOutAllDevicesConfirm": "Log out of every device where you're currently signed in?",
     "accountMenu": "Account menu",
     "language": "Language"
   },

@@ -53,5 +53,11 @@ export const authApi = {
 
   logout: (refreshToken: string) => apiClient.post("/auth/logout", { refresh_token: refreshToken }),
 
+  // User-requested "logout from all devices" — unlike logout, takes no
+  // refresh_token (there's no single session to target); revokes every
+  // refresh token this account holds, so every other device is signed
+  // out the next time it tries to refresh.
+  logoutAll: () => apiClient.post("/auth/logout-all"),
+
   me: () => apiClient.get<CurrentUserOut>("/auth/me"),
 };

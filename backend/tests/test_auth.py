@@ -266,6 +266,55 @@ async def test_logout_does_not_affect_a_different_devices_session(
     assert (await client.get("/api/v1/auth/me", headers=headers_b)).status_code == 200
 
 
+# --- Logout from all devices (user-requested) --------------------------------
+
+
+async def test_logout_all_invalidates_every_device(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import auth_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    user = await _create_active_user(db_session, society_id, "9000000088", [Role.RESIDENT])
+    device_a = await auth_service.issue_tokens_for(db_session, user)
+    device_b = await auth_service.issue_tokens_for(db_session, user)
+
+    headers_a = {"Authorization": f"Bearer {device_a.access_token}"}
+    headers_b = {"Authorization": f"Bearer {device_b.access_token}"}
+
+    resp = await client.post("/api/v1/auth/logout-all", headers=headers_a)
+    assert resp.status_code == 200
+
+    # The calling device's access token is blocklisted immediately, same as a
+    # normal logout.
+    assert (await client.get("/api/v1/auth/me", headers=headers_a)).status_code == 401
+    # The OTHER device's still-valid access token keeps working for its
+    # remaining lifetime (same JWT constraint as a single-session logout) —
+    # but its refresh token is gone, so it can no longer renew.
+    assert (await client.get("/api/v1/auth/me", headers=headers_b)).status_code == 200
+    from app.core.security import decode_token
+
+    device_b_jti = decode_token(device_b.refresh_token)["jti"]
+    with pytest.raises(Exception):
+        await auth_service.rotate_refresh_token(db_session, user.id, device_b_jti)
+
+
+async def test_logout_all_needs_no_refresh_token_in_the_body(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Unlike /logout, there's no single session to target — the request
+    takes no body at all."""
+    from app.services import auth_service
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    user = await _create_active_user(db_session, society_id, "9000000087", [Role.RESIDENT])
+    tokens = await auth_service.issue_tokens_for(db_session, user)
+    headers = {"Authorization": f"Bearer {tokens.access_token}"}
+
+    resp = await client.post("/api/v1/auth/logout-all", headers=headers)
+    assert resp.status_code == 200
+
+
 # --- 12-hour absolute session cap for privileged roles (user-requested) ------
 # Platform Owner only for now — Admin/Sub-admin were disabled from this set
 # (user-requested, after briefly including them — see git history), so they

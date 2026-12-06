@@ -24,6 +24,8 @@
   "common": {
     "myProfile": "મારી પ્રોફાઇલ",
     "logOut": "લૉગ આઉટ",
+    "logOutAllDevices": "બધા ડિવાઇસમાંથી લૉગ આઉટ કરો",
+    "logOutAllDevicesConfirm": "તમે હાલમાં જે બધા ડિવાઇસમાં લૉગ ઇન છો ત્યાંથી લૉગ આઉટ કરવું છે?",
     "accountMenu": "ખાતા મેનૂ",
     "language": "ભાષા"
   },
