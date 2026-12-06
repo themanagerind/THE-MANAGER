@@ -187,6 +187,32 @@ pages (Complaints, Dues, Amenities, etc.) already use: list → detail/
 create modal → mutation, `Page[T]` for paginated endpoints, `Table`/
 `Badge`/`Modal`/`Button` from `components/`.
 
+### Known deferred items (non-urgent) — as of 2026-12-06
+
+Found during a security-testing pass; deliberately **not** fixed yet —
+re-check both before trusting this note, since a future dependency bump
+or feature change could change the calculus:
+
+- **`frontend` — `react-router-dom` has known CVEs** (open redirect via
+  `<Link>`/`useNavigate`, polynomial ReDoS in route matching) in its
+  entire v6 line (`npm audit`); the fix is only in v7, a major/breaking
+  bump. Not applied — this app's routes are all developer-defined
+  (static), not built from user input, which narrows the practical
+  exploit path a lot, and a v6→v7 bump needs its own full
+  navigation-regression pass before it's safe to ship. Revisit next time
+  there's an unrelated reason to touch routing, or if `npm audit`
+  reports a new high/critical rendering this stance stale.
+- **`backend` — `python-jose`/`ecdsa` have known CVEs with no upstream
+  fix yet** (`pip-audit`): an asymmetric-key/HMAC confusion bug in
+  `python-jose`, and a Minerva timing attack on `ecdsa`'s P-256 signing.
+  Confirmed not exploitable in this app specifically — grepped the whole
+  backend and found exactly one `jwt.decode()` call site
+  (`app/core/security.py`), which explicitly pins
+  `algorithms=[settings.jwt_algorithm]` (hardcoded `"HS256"`); no
+  asymmetric/EC algorithm is used anywhere, which is the precondition
+  both CVEs need. Nothing to do here until upstream ships a fix — rerun
+  `pip-audit` periodically to check.
+
 ---
 
 ## 8. Key documents
