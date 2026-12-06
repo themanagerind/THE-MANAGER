@@ -2,7 +2,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -209,7 +209,7 @@ async def get_visitor_log_photo(
 
 @router.get("/flat-lookup", response_model=FlatLookupOut)
 async def guard_flat_lookup(
-    house_number: str,
+    house_number: Annotated[str, Query(max_length=50)],
     db: Annotated[AsyncSession, Depends(get_db)],
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
 ) -> FlatLookupOut:
@@ -227,8 +227,8 @@ async def guard_flat_lookup(
 async def guard_create_walk_in(
     db: Annotated[AsyncSession, Depends(get_db)],
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
-    house_number: Annotated[str, Form()],
-    visitor_name: Annotated[str, Form()],
+    house_number: Annotated[str, Form(max_length=50)],
+    visitor_name: Annotated[str, Form(max_length=150)],
     photo: Annotated[UploadFile | None, File()] = None,
     latitude: Annotated[float | None, Form()] = None,
     longitude: Annotated[float | None, Form()] = None,

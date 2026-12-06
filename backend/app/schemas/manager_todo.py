@@ -2,13 +2,13 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import TodoStatus
 
 
 class TaskSuggestionCreateIn(BaseModel):
-    title: str
+    title: str = Field(max_length=200)  # matches TaskSuggestion.title's VARCHAR(200)
 
 
 class TaskSuggestionOut(BaseModel):

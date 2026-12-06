@@ -4,7 +4,7 @@ import re
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import EntrySource, EntryType
 
@@ -27,7 +27,7 @@ def _validate_heading_title(v: str) -> str:
 
 class AccountHeadingCreateIn(BaseModel):
     entry_type: EntryType
-    title: str
+    title: str = Field(max_length=200)  # matches AccountHeading.title's VARCHAR(200)
 
     @field_validator("title")
     @classmethod
@@ -43,7 +43,7 @@ class AccountHeadingUpdateIn(BaseModel):
     not a live reference, so this never retroactively changes any
     already-created entry's displayed title."""
 
-    title: str
+    title: str = Field(max_length=200)
 
     @field_validator("title")
     @classmethod

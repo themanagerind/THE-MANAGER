@@ -3,17 +3,19 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 
 
 class VisitorPreApproveIn(BaseModel):
     property_id: uuid.UUID
-    visitor_name: str
-    visitor_mobile: str | None = None
+    # max_length matches the Visitor model's columns — see
+    # ComplaintCreateIn's comment for why this matters.
+    visitor_name: str = Field(max_length=150)
+    visitor_mobile: str | None = Field(default=None, max_length=15)
     visit_date: date
-    purpose: str | None = None
+    purpose: str | None = Field(default=None, max_length=255)
     # ONE_TIME (default): the usual single-visit flow. ALL_TIME
     # (user-requested): for a recurring visitor (domestic help, driver) —
     # approved once, Guard can mark entry/exit repeatedly after this.

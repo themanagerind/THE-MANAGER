@@ -89,7 +89,7 @@ class MaintenanceDueByLocationOut(BaseModel):
 class SubmitPaymentIn(BaseModel):
     maintenance_due_id: uuid.UUID
     payment_method: PaymentMethod
-    reference_number: str | None = None
+    reference_number: str | None = Field(default=None, max_length=150)  # matches Payment.reference_number's VARCHAR(150)
     idempotency_key: uuid.UUID
     # for MANUAL_UPI/MANUAL_CASH — at least one proof required (Section 14.2/14.3)
     proof_type: ProofType | None = None

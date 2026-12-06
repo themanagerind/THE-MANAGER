@@ -5,7 +5,7 @@ app/models/identity.py's AdminChangeRequest/AdminChangeApproval."""
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import Role, RoleRequestStatus
 
@@ -21,9 +21,11 @@ class AdminChangeRequestIn(BaseModel):
 
     society_id: uuid.UUID
     new_admin_user_id: uuid.UUID | None = None
-    new_admin_full_name: str | None = None
-    new_admin_mobile: str | None = None
-    new_admin_email: str | None = None
+    # max_length matches AdminChangeRequest's VARCHAR columns — see
+    # ComplaintCreateIn's comment for why this matters.
+    new_admin_full_name: str | None = Field(default=None, max_length=150)
+    new_admin_mobile: str | None = Field(default=None, max_length=15)
+    new_admin_email: str | None = Field(default=None, max_length=200)
 
 
 class AdminResignationIn(BaseModel):

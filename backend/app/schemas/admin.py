@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import RelationshipType, UserStatus
 
@@ -31,9 +31,9 @@ class AdminSignupIn(BaseModel):
     Owner (Section 12 invariant); the account stays PENDING until
     Platform Owner review either way."""
 
-    full_name: str
-    mobile: str
-    email: str | None = None
+    full_name: str = Field(max_length=150)
+    mobile: str = Field(max_length=15)
+    email: str | None = Field(default=None, max_length=255)
     society_id: uuid.UUID
 
     existing_property_id: uuid.UUID | None = None
