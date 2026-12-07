@@ -26,16 +26,6 @@ class Settings(BaseSettings):
     # CORS
     cors_origins: list[str] | str = ["*"]
 
-    # User-requested: WebOTP API support — lets the frontend's OTP input
-    # auto-fill (and auto-submit) straight from the incoming SMS on
-    # Android Chrome, no permission prompt (see sms_service.send_otp_sms
-    # for the exact message-format requirement this enables). This must
-    # be the bare host the frontend is actually served from (no scheme,
-    # no path — e.g. "app.example.com"), matching the origin the browser
-    # calls navigator.credentials.get() from, or the binding silently
-    # fails. Optional: leave unset to just send the plain SMS text.
-    web_otp_domain: str | None = None
-
     # Database
     database_url: str  # postgresql+asyncpg://user:pass@host:5432/dbname
 
