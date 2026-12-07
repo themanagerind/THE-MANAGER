@@ -43,6 +43,41 @@ export function Login() {
     }
   }, [accounts]);
 
+  // User-requested: WebOTP API — reads the incoming SMS straight from the
+  // OS with no permission prompt (Android Chrome only; the backend must
+  // send the SMS with the matching `@domain #code` line — see
+  // sms_service.send_otp_sms) and auto-fills + auto-submits the code the
+  // moment it arrives. Feature-detected, so this is a no-op everywhere
+  // else (iOS Safari, Firefox, desktop) — those still get the plainer
+  // `autocomplete="one-time-code"` keyboard-suggestion behavior on the
+  // input itself. Aborted on cleanup since the browser call otherwise
+  // waits indefinitely for an SMS that may never come.
+  useEffect(() => {
+    if (step !== "otp") return;
+    if (!("OTPCredential" in window)) return;
+    const controller = new AbortController();
+    (
+      navigator.credentials.get({
+        // @ts-expect-error — `otp` isn't part of lib.dom.d.ts's CredentialRequestOptions yet.
+        otp: { transport: ["sms"] },
+        signal: controller.signal,
+      }) as Promise<{ code?: string } | null>
+    )
+      .then((credential) => {
+        const code = credential?.code;
+        if (code && OTP_RE.test(code)) {
+          setOtp(code);
+          void handleVerifyOtp(code);
+        }
+      })
+      .catch(() => {
+        // AbortError on cleanup/navigation, or the browser declined —
+        // manual entry and the autocomplete suggestion still work.
+      });
+    return () => controller.abort();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step]);
+
   async function handleRequestOtp() {
     setError(null);
     setLoading(true);
@@ -60,11 +95,12 @@ export function Login() {
     }
   }
 
-  async function handleVerifyOtp() {
+  async function handleVerifyOtp(codeOverride?: string) {
+    const code = codeOverride ?? otp;
     setError(null);
     setLoading(true);
     try {
-      const accountChoices = await verifyOtp(mobile, otp);
+      const accountChoices = await verifyOtp(mobile, code);
       if (accountChoices) {
         setAccounts(accountChoices);
         setStep("choose-account");
@@ -160,7 +196,7 @@ export function Login() {
               autoFocus
             />
             {error && <p className="text-sm text-danger">{error}</p>}
-            <Button className="w-full" loading={loading} disabled={!OTP_RE.test(otp)} onClick={handleVerifyOtp}>
+            <Button className="w-full" loading={loading} disabled={!OTP_RE.test(otp)} onClick={() => handleVerifyOtp()}>
               Verify &amp; continue
             </Button>
             <button className="text-sm text-navy-muted underline" onClick={() => setStep("mobile")}>

@@ -53,6 +53,12 @@ async def send_otp_sms(mobile: str, otp: str) -> None:
         f"Your verification code is {otp}. It expires in "
         f"{max(settings.otp_expiry_seconds // 60, 1)} minutes. Do not share it with anyone."
     )
+    if settings.web_otp_domain:
+        # WebOTP API spec: the LAST line of the message, in exactly this
+        # form, is what lets the browser bind the SMS to this origin and
+        # hand the code to navigator.credentials.get() with no SMS
+        # permission prompt. Nothing may follow this line.
+        body += f"\n\n@{settings.web_otp_domain} #{otp}"
     try:
         # The Twilio SDK is blocking; keep it off the event loop.
         await asyncio.to_thread(_send_via_twilio, to, body)
