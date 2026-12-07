@@ -114,6 +114,7 @@ export function Login() {
               label="Mobile number"
               type="tel"
               inputMode="numeric"
+              autoComplete="tel"
               placeholder="10-digit mobile number"
               value={mobile}
               onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
@@ -148,6 +149,11 @@ export function Login() {
               label="Verification code"
               type="text"
               inputMode="numeric"
+              // Lets the mobile OS/browser auto-suggest the code straight from
+              // the incoming SMS (iOS Safari + Android Chrome both support
+              // this) — the closest real equivalent to "save password" this
+              // OTP-only login flow has.
+              autoComplete="one-time-code"
               placeholder="6-digit code"
               value={otp}
               onChange={(e) => setOtp(e.target.value.replace(/\D/g, "").slice(0, 6))}

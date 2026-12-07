@@ -367,11 +367,12 @@ export function Signup() {
                 Change
               </button>
             </div>
-            <Input label="Full name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
+            <Input label="Full name" autoComplete="name" value={fullName} onChange={(e) => setFullName(e.target.value)} autoFocus />
             <Input
               label="Mobile number"
               type="tel"
               inputMode="numeric"
+              autoComplete="tel"
               placeholder="10-digit mobile number"
               value={mobile}
               onChange={(e) => setMobile(e.target.value.replace(/\D/g, "").slice(0, 10))}
@@ -379,6 +380,7 @@ export function Signup() {
             <Input
               label="Email (optional)"
               type="email"
+              autoComplete="email"
               value={email}
               onChange={(e) => setEmail(e.target.value)}
             />
