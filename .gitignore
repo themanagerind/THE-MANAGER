@@ -15,6 +15,7 @@ backend/.pytest_cache/
 backend/.coverage
 backend/uploads/
 backend/dump.rdb
+dump.rdb
 
 # Env files
 .env
