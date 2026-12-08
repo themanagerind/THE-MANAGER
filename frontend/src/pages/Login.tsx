@@ -196,7 +196,7 @@ export function Login() {
           {" · "}
           <Link to="/privacy-policy" className="underline">Privacy Policy</Link>
           {" · "}
-          <Link to="/delete-account" className="underline">Delete my account</Link>
+          <Link to="/privacy-policy#delete-account" className="underline">Delete my account</Link>
         </p>
       </div>
     </div>

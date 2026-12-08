@@ -1,12 +1,11 @@
 import { useEffect, useRef, useState, type ChangeEvent } from "react";
-import { Link, useNavigate } from "react-router-dom";
+import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
 import { usersApi } from "@/api/users";
 import { residentsApi } from "@/api/residents";
 import { propertiesApi, type PropertyOut, type PropertyResidentLink } from "@/api/properties";
 import { notificationsApi } from "@/api/notifications";
-import { paymentsApi } from "@/api/payments";
 import { subscribeToPush } from "@/push/subscribe";
 import { Loader, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
@@ -122,116 +121,15 @@ export function Profile() {
         <MyPropertiesSection residentId={profile.id} canManage={activeRole === "RESIDENT"} />
       )}
 
-      <DeleteAccountSection roles={profile.roles} />
-
       <p className="text-xs text-navy-muted text-center">
         <Link to="/about" className="underline">About</Link>
         {" · "}
-        <Link to="/privacy-policy" className="underline">Privacy Policy</Link>
+        {/* Delete Account lives at the bottom of the Privacy Policy page
+            (not here) — user-requested, and it doubles as the web-reachable
+            deletion path Google Play's account-deletion policy requires. */}
+        <Link to="/privacy-policy#delete-account" className="underline">Privacy Policy</Link>
       </p>
     </div>
-  );
-}
-
-/**
- * DPDP Act, 2023 (India) Right to Erasure — user-requested. Blocked
- * backend-side (409) for an Admin or Sub-admin, checked against every
- * role the account currently holds (app/api/v1/users.py delete_my_account)
- * — mirrored here so they see why instead of a raw error.
- */
-function DeleteAccountSection({ roles }: { roles: string[] }) {
-  const [confirming, setConfirming] = useState(false);
-  const isAdmin = roles.includes("ADMIN");
-  const isSubAdmin = roles.includes("SUB_ADMIN");
-
-  return (
-    <div className="space-y-3 rounded border border-danger/30 bg-danger/5 p-4">
-      <h2 className="text-sm font-medium text-danger">Delete account</h2>
-
-      {isAdmin && (
-        <p className="text-sm text-navy-muted">
-          You're currently the Admin of this society — resign and hand over to a successor first, then you can
-          delete your account.{" "}
-          <Link to="/admin/resign" className="text-navy underline">
-            Resign as Admin
-          </Link>
-        </p>
-      )}
-      {!isAdmin && isSubAdmin && (
-        <p className="text-sm text-navy-muted">
-          You're currently a Sub-admin — ask your Admin to remove you as Sub-admin first, then you can delete
-          your account.
-        </p>
-      )}
-      {!isAdmin && !isSubAdmin && (
-        <>
-          <p className="text-sm text-navy-muted">
-            Deletes your account under India's DPDP Act, 2023 (Right to Erasure) and can't be undone. You're
-            signed out of every device immediately. Your personal details (name, mobile, email, photo) are kept
-            on record for 120 days as required by the society's record-keeping rules, then permanently removed.
-          </p>
-          <Button variant="danger" onClick={() => setConfirming(true)}>
-            Delete my account
-          </Button>
-        </>
-      )}
-
-      {confirming && <DeleteAccountModal roles={roles} onClose={() => setConfirming(false)} />}
-    </div>
-  );
-}
-
-function DeleteAccountModal({ roles, onClose }: { roles: string[]; onClose: () => void }) {
-  const { onAccountDeleted } = useAuth();
-  const navigate = useNavigate();
-  const isResident = roles.includes("RESIDENT");
-
-  const walletQuery = useQuery({
-    queryKey: ["profile", "wallet", "me"],
-    queryFn: () => paymentsApi.myWallet().then((r) => r.data),
-    enabled: isResident,
-  });
-
-  const deleteAccount = useMutation({
-    mutationFn: () => usersApi.deleteMyAccount(),
-    onSuccess: async () => {
-      await onAccountDeleted();
-      navigate("/login");
-    },
-  });
-
-  const balance = walletQuery.data?.balance ?? 0;
-
-  return (
-    <Modal open onClose={onClose} title="Delete your account?">
-      <div className="space-y-4">
-        {isResident && walletQuery.isSuccess && balance > 0 && (
-          <p className="text-sm text-amber-800 bg-amber-50 border border-amber-300 rounded px-3 py-2">
-            You have {balance} wallet credit point{balance !== 1 ? "s" : ""} left. Redeem it before deleting —
-            once your account is deleted, this balance can no longer be redeemed.
-          </p>
-        )}
-        <p className="text-sm text-navy-muted">
-          You'll be signed out of every device immediately and won't be able to log back in. Your name, mobile
-          and email stay on record for 120 days (the society's record-keeping period) and are then permanently
-          removed. Your past complaints, payments and visitor records stay in the society's records throughout,
-          but will no longer show your name or contact details once that period ends. This can't be undone.
-        </p>
-        {deleteAccount.isError && (
-          <p className="text-sm text-danger">
-            {apiErrorMessage(deleteAccount.error, "Couldn't delete your account.")}
-          </p>
-        )}
-        <div className="flex gap-2 justify-end pt-2">
-          <Button variant="secondary" onClick={onClose} disabled={deleteAccount.isPending}>
-            Cancel
-          </Button>
-          <Button variant="danger" loading={deleteAccount.isPending} onClick={() => deleteAccount.mutate()}>
-            Yes, delete my account
-          </Button>
-        </div>
-      </div>
-    </Modal>
   );
 }
 
