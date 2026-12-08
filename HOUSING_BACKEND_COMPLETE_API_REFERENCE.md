@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 178 endpoints across 24 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 180 endpoints across 24 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -127,6 +127,8 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | POST | `/api/v1/payments/maintenance-dues/generate` | Generate Bills |
 | POST | `/api/v1/payments/maintenance-dues/{due_id}/waive-penalty` | Waive Penalty |
 | GET | `/api/v1/payments/pending` | List Pending |
+| POST | `/api/v1/payments/razorpay/order` | Create Razorpay Order |
+| POST | `/api/v1/payments/razorpay/verify` | Verify Razorpay Payment |
 | GET | `/api/v1/payments/wallet/me` | My Wallet |
 | POST | `/api/v1/payments/{payment_id}/approve` | Approve |
 | POST | `/api/v1/payments/{payment_id}/correct` | Correct |

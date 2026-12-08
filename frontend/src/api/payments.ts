@@ -76,6 +76,21 @@ export interface WalletOut {
   balance: number;
 }
 
+export interface RazorpayOrderOut {
+  razorpay_order_id: string;
+  amount: number;
+  currency: string;
+  razorpay_key_id: string | null;
+  maintenance_due_id: string;
+}
+
+export interface RazorpayVerifyInput {
+  maintenance_due_id: string;
+  razorpay_order_id: string;
+  razorpay_payment_id: string;
+  razorpay_signature: string;
+}
+
 export interface PaymentProofOut {
   id: string;
   payment_id: string;
@@ -115,6 +130,17 @@ export const paymentsApi = {
   },
 
   myWallet: () => apiClient.get<WalletOut>("/payments/wallet/me"),
+
+  /** Real online payment (replaces the old MOCK_ONLINE free-pay hole) —
+   * two calls, not one: an Order first (nothing persisted backend-side
+   * until a real payment is verified — see razorpay_flow.py), then
+   * verify once Razorpay Checkout actually completes. Neither goes
+   * through the offline queue — a live gateway checkout can't be queued
+   * for later the way a manual-proof submission can. */
+  createRazorpayOrder: (maintenanceDueId: string) =>
+    apiClient.post<RazorpayOrderOut>("/payments/razorpay/order", { maintenance_due_id: maintenanceDueId }),
+  verifyRazorpayPayment: (input: RazorpayVerifyInput) =>
+    apiClient.post<PaymentOut>("/payments/razorpay/verify", input),
 
   /** Section 14.2/14.3 — real multipart upload (audit fix: the payment
    * screen previously just asked for a pasted URL). Returns an opaque

@@ -88,7 +88,7 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
                 header: "",
                 render: (p) => (
                   <div className="flex gap-2 justify-end">
-                    {p.payment_method !== "MOCK_ONLINE" && (
+                    {p.payment_method !== "MOCK_ONLINE" && p.payment_method !== "RAZORPAY" && (
                       <Button variant="secondary" onClick={() => setViewingProof(p)}>View proof</Button>
                     )}
                     <Button variant="secondary" onClick={() => setRejecting(p)}>Reject</Button>

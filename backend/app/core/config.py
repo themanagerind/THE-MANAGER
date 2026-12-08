@@ -70,6 +70,15 @@ class Settings(BaseSettings):
     twilio_messaging_service_sid: str | None = None
     sms_default_country_code: str = "+91"  # prefixed to bare 10-digit mobiles
 
+    # Razorpay (real online maintenance-due payments). Leave both unset in
+    # local dev/test and PaymentMethod.MOCK_ONLINE stays available as a
+    # test-only stand-in (payment_service.submission blocks it outright once
+    # ENVIRONMENT=production — see _refuse_insecure_production_config below,
+    # which also refuses to boot in production without these two set). Get
+    # them from the Razorpay Dashboard -> Settings -> API Keys.
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: str | None = None
+
     # TEMPORARY, until Twilio SMS is fully active: when true, POST /auth/otp/
     # request echoes the OTP in the response (shown on the Login screen) even
     # outside development. Anyone who knows a mobile number can then log in as
@@ -129,6 +138,14 @@ class Settings(BaseSettings):
                 "TWILIO_MESSAGING_SERVICE_SID or TWILIO_FROM_NUMBER) — without it, "
                 "sms_service.send_otp_sms silently falls back to logging every "
                 "resident's real OTP in plaintext. Configure Twilio before deploying."
+            )
+        if not (self.razorpay_key_id and self.razorpay_key_secret):
+            raise ValueError(
+                "ENVIRONMENT=production requires Razorpay to be fully configured "
+                "(RAZORPAY_KEY_ID, RAZORPAY_KEY_SECRET) — without it, "
+                "payment_service.submit_payment has no real gateway to process "
+                "'Online' maintenance-due payments through. Configure Razorpay "
+                "before deploying."
             )
         if self.cors_origins == ["*"]:
             raise ValueError(

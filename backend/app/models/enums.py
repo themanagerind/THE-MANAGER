@@ -64,7 +64,17 @@ class MaintenanceDueStatus(str, enum.Enum):
 
 
 class PaymentMethod(str, enum.Enum):
+    # Test-only stand-in for a real gateway — auto-PAID with no money
+    # collected (payment_service.submission). Blocked outright once
+    # ENVIRONMENT=production (that same production config also refuses to
+    # boot without Razorpay configured — app/core/config.py), so this can
+    # never reach a real deployment.
     MOCK_ONLINE = "MOCK_ONLINE"
+    # Real gateway (Razorpay) — the actual "Online" option once deployed.
+    # Only ever reaches PAID after payment_service.razorpay_flow verifies
+    # the gateway's own signature and re-fetches the payment to confirm it
+    # was actually captured; never set directly from client input.
+    RAZORPAY = "RAZORPAY"
     MANUAL_UPI = "MANUAL_UPI"
     MANUAL_CASH = "MANUAL_CASH"
 
