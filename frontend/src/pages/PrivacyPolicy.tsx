@@ -168,6 +168,11 @@ export function PrivacyPolicy() {
             placeholders and your profile photo is deleted, so your past records no longer show who they belong
             to. If you're currently an Admin or Sub-admin, you need to step down from that role first.
           </p>
+          <p className="mt-2">
+            You don't need the app installed to request this —{" "}
+            <Link to="/delete-account" className="text-navy underline">this web page</Link> lets you request
+            deletion from any browser, after confirming it's you with the same mobile OTP the app itself uses.
+          </p>
         </Section>
 
         <Section title="9. Grievance Officer">

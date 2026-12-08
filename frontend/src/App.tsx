@@ -6,6 +6,7 @@ import { Login } from "@/pages/Login";
 import { Signup } from "@/pages/Signup";
 import { About } from "@/pages/About";
 import { PrivacyPolicy } from "@/pages/PrivacyPolicy";
+import { DeleteAccountRequest } from "@/pages/DeleteAccountRequest";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { PlatformSocieties } from "@/pages/platform/Societies";
 import { PlatformReports } from "@/pages/platform/Reports";
@@ -69,6 +70,9 @@ export function App() {
           (Profile page), so these sit outside ProtectedRoute/AppShell. */}
       <Route path="/about" element={<About />} />
       <Route path="/privacy-policy" element={<PrivacyPolicy />} />
+      {/* Google Play account-deletion policy — must work without the app
+          installed, so it's a public page, not a Profile-page-only flow. */}
+      <Route path="/delete-account" element={<DeleteAccountRequest />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>
