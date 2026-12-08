@@ -195,9 +195,10 @@ export function Login() {
         <p className="text-xs text-navy-muted text-center mt-8">
           <Link to="/about" className="underline">About</Link>
           {" · "}
+          {/* Delete Account isn't a separate footer link — it's reachable
+              by opening Privacy Policy and scrolling to its bottom
+              (user-requested), not called out here on its own. */}
           <Link to="/privacy-policy" className="underline">Privacy Policy</Link>
-          {" · "}
-          <Link to="/privacy-policy#delete-account" className="underline">Delete my account</Link>
         </p>
       </div>
     </div>
