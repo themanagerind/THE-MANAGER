@@ -123,6 +123,12 @@ export function Profile() {
       )}
 
       <DeleteAccountSection roles={profile.roles} />
+
+      <p className="text-xs text-navy-muted text-center">
+        <Link to="/about" className="underline">About</Link>
+        {" · "}
+        <Link to="/privacy-policy" className="underline">Privacy Policy</Link>
+      </p>
     </div>
   );
 }

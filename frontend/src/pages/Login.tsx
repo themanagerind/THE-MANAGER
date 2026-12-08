@@ -190,6 +190,12 @@ export function Login() {
             {error && <p className="text-sm text-danger">{error}</p>}
           </div>
         )}
+
+        <p className="text-xs text-navy-muted text-center mt-8">
+          <Link to="/about" className="underline">About</Link>
+          {" · "}
+          <Link to="/privacy-policy" className="underline">Privacy Policy</Link>
+        </p>
       </div>
     </div>
   );
