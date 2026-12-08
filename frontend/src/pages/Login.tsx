@@ -112,6 +112,7 @@ export function Login() {
           <div className="space-y-4">
             <Input
               label="Mobile number"
+              labelClassName="font-semibold text-navy text-base"
               type="tel"
               inputMode="numeric"
               autoComplete="tel"
@@ -124,7 +125,7 @@ export function Login() {
             <Button className="w-full" loading={loading} disabled={!MOBILE_RE.test(mobile)} onClick={handleRequestOtp}>
               Send code
             </Button>
-            <p className="text-sm text-navy-muted text-center">New here?</p>
+            <p className="text-sm font-semibold text-navy text-center">New here?</p>
             <Link
               to="/signup"
               className="block w-full text-center px-4 py-2 rounded text-sm font-semibold uppercase tracking-wide border-2 border-navy text-navy hover:bg-navy hover:text-white transition-colors"

@@ -4,6 +4,12 @@ import { useSpeechToText } from "@/hooks/useSpeechToText";
 interface Props extends InputHTMLAttributes<HTMLInputElement> {
   label: string;
   error?: string;
+  /** Replaces the label's default color/weight (text-navy-muted) when set
+   * — lets one call site (e.g. a highlighted field) stand out without
+   * changing every other Input's label in the app. Not just appended:
+   * Tailwind utility classes share specificity, so appending a second
+   * color class alongside the default wouldn't reliably win. */
+  labelClassName?: string;
 }
 
 // Field types where speaking a value doesn't make sense (dictation would
@@ -17,7 +23,7 @@ const _VOICE_INELIGIBLE_TYPES = new Set([
   "checkbox", "radio", "hidden",
 ]);
 
-export function Input({ label, error, id, className = "", type, disabled, readOnly, ...rest }: Props) {
+export function Input({ label, error, id, className = "", labelClassName = "", type, disabled, readOnly, ...rest }: Props) {
   const inputId = id || label.toLowerCase().replace(/\s+/g, "-");
   const errorId = `${inputId}-error`;
   const { supported, listening, start, stop } = useSpeechToText((transcript) => {
@@ -27,7 +33,7 @@ export function Input({ label, error, id, className = "", type, disabled, readOn
 
   return (
     <div className="space-y-1">
-      <label htmlFor={inputId} className="block text-sm text-navy-muted">
+      <label htmlFor={inputId} className={`block text-sm ${labelClassName || "text-navy-muted"}`}>
         {label}
       </label>
       <div className="relative">
