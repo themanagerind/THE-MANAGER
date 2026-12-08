@@ -41,7 +41,9 @@ export function PrivacyPolicy() {
             This Privacy Policy covers THE MANAGER, a housing society management app, and applies to every
             person whose personal data it processes: Residents, Admins, Sub-admins, Managers, Security Guards,
             and Platform Owners, as well as visitors logged at the gate and owners/tenants named as contacts by
-            another user.
+            another user. It's written to comply with India's DPDP Act, 2023, alongside the Co-operative
+            Societies Act (or equivalent housing society law) and bye-laws your society is itself registered
+            and governed under — those set the record-keeping obligations referred to in Sections 6 and 8.
           </p>
         </Section>
 
@@ -121,8 +123,10 @@ export function PrivacyPolicy() {
         <Section title="6. How long data is kept">
           <p>
             Operational and financial records (payments, complaints, visitor logs, the payment audit trail) are
-            kept as part of the society's own ongoing records, including after you delete your account — see
-            Section 8 for what deletion actually does to this.
+            kept as part of the society's own ongoing records for as long as required under the Co-operative
+            Societies Act (or equivalent housing society law) your society is registered under, and its own
+            bye-laws — including after you delete your account. Your personal details specifically follow the
+            120-day schedule in Section 8.
           </p>
         </Section>
 
@@ -152,11 +156,17 @@ export function PrivacyPolicy() {
             Deleting your account (Profile → Delete account) is never a hard delete of the society's records —
             your past complaints, payments and visitor logs stay as part of the society's operational and
             financial history (Section 6), since a society has its own legitimate need to keep that history, and
-            the payment audit trail specifically is never altered. What changes is your personal identity on
-            those records: your name, mobile number, and email are replaced with anonymous placeholders, your
-            profile photo is deleted, every property link you hold is ended, and every role you hold is revoked.
-            You are immediately signed out of every device. If you're currently an Admin or Sub-admin, you need
-            to step down from that role first.
+            the payment audit trail specifically is never altered.
+          </p>
+          <p className="mt-2">
+            It takes effect in two steps. Immediately: every property link you hold is ended, every role you
+            hold is revoked, and you are signed out of every device and can no longer log back in. Then, your
+            name, mobile number, email and profile photo are kept on record, unchanged, for{" "}
+            <strong>120 days</strong> from your deletion request — matching the record-keeping period your
+            society follows under its governing Co-operative Societies Act (or equivalent) and its own
+            bye-laws. Once those 120 days pass, your name, mobile number and email are replaced with anonymous
+            placeholders and your profile photo is deleted, so your past records no longer show who they belong
+            to. If you're currently an Admin or Sub-admin, you need to step down from that role first.
           </p>
         </Section>
 

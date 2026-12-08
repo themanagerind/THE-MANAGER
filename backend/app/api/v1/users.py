@@ -100,8 +100,9 @@ async def delete_my_account(
     outright could leave a society without governance; they resign from
     that role first (existing flows: POST /admin-change/resign,
     POST /subadmins/resignation-request), then can delete their account.
-    See user_service.delete_own_account for what deletion actually does
-    (never a hard DELETE)."""
+    Locks the account out immediately, but the actual PII erasure is
+    deferred for a retention window — see user_service.delete_own_account
+    for the two-stage process (never a hard DELETE)."""
     roles = await user_service.active_roles_for(db, current.user_id)
     if Role.ADMIN in roles or Role.SUB_ADMIN in roles:
         raise HTTPException(

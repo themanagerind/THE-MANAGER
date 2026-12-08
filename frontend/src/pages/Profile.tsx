@@ -166,8 +166,9 @@ function DeleteAccountSection({ roles }: { roles: string[] }) {
       {!isAdmin && !isSubAdmin && (
         <>
           <p className="text-sm text-navy-muted">
-            Permanently deletes your account under India's DPDP Act, 2023 (Right to Erasure). This signs you out
-            of every device immediately and can't be undone.
+            Deletes your account under India's DPDP Act, 2023 (Right to Erasure) and can't be undone. You're
+            signed out of every device immediately. Your personal details (name, mobile, email, photo) are kept
+            on record for 120 days as required by the society's record-keeping rules, then permanently removed.
           </p>
           <Button variant="danger" onClick={() => setConfirming(true)}>
             Delete my account
@@ -211,9 +212,10 @@ function DeleteAccountModal({ roles, onClose }: { roles: string[]; onClose: () =
           </p>
         )}
         <p className="text-sm text-navy-muted">
-          This permanently anonymizes your profile and signs you out of every device. Your past complaints,
-          payments and visitor records stay in the society's records, but will no longer show your name or
-          contact details. This can't be undone.
+          You'll be signed out of every device immediately and won't be able to log back in. Your name, mobile
+          and email stay on record for 120 days (the society's record-keeping period) and are then permanently
+          removed. Your past complaints, payments and visitor records stay in the society's records throughout,
+          but will no longer show your name or contact details once that period ends. This can't be undone.
         </p>
         {deleteAccount.isError && (
           <p className="text-sm text-danger">

@@ -2,7 +2,7 @@
 every role (Admin, Resident, ...); mobile is never editable here (OTP login
 identity, uniqueness-constrained)."""
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import HouseType, LocationType, RelationshipType, Role, SocietyStatus, UserStatus
 from app.models.identity import Property, PropertyResident, Society, SocietyLocation, User, UserRole
+from app.services import user_service
 from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
@@ -152,6 +153,11 @@ async def _seed_resident_with_property(db_session: AsyncSession, mobile: str) ->
 
 
 async def test_resident_can_delete_own_account(client: AsyncClient, db_session: AsyncSession):
+    """Locks the account out immediately, but keeps the real PII on record
+    for the retention window (user-requested: matches the society's
+    record-keeping period under its governing Co-operative Societies
+    Act/bye-laws) — see test_purge_overdue_deleted_accounts_* below for
+    what happens once that window has passed."""
     resident, society, link = await _seed_resident_with_property(db_session, "9850000001")
     headers = auth_headers(resident.id, society.id, Role.RESIDENT, [Role.RESIDENT])
 
@@ -160,9 +166,11 @@ async def test_resident_can_delete_own_account(client: AsyncClient, db_session: 
 
     await db_session.refresh(resident)
     assert resident.status == UserStatus.INACTIVE
-    assert resident.full_name == "Deleted User"
-    assert resident.mobile != "9850000001"  # real number freed up for reuse
-    assert resident.email is None
+    assert resident.deletion_requested_at is not None
+    assert resident.data_purged_at is None
+    assert resident.full_name == "Delete Me"  # unchanged — still within the retention window
+    assert resident.mobile == "9850000001"
+    assert resident.email == "delete@example.com"
 
     await db_session.refresh(link)
     assert link.is_active is False
@@ -171,6 +179,66 @@ async def test_resident_can_delete_own_account(client: AsyncClient, db_session: 
         await db_session.execute(select(UserRole).where(UserRole.user_id == resident.id))
     ).scalar_one()
     assert role_row.revoked_at is not None
+
+
+async def test_purge_overdue_deleted_accounts_anonymizes_after_retention_window(
+    client: AsyncClient, db_session: AsyncSession
+):
+    resident, society, _link = await _seed_resident_with_property(db_session, "9850000007")
+    headers = auth_headers(resident.id, society.id, Role.RESIDENT, [Role.RESIDENT])
+    await client.delete("/api/v1/users/me", headers=headers)
+
+    # Backdate past the retention window, as if the request happened long ago.
+    await db_session.refresh(resident)
+    resident.deletion_requested_at = datetime.now(timezone.utc) - timedelta(
+        days=user_service.DELETION_RETENTION_DAYS + 1
+    )
+    await db_session.commit()
+
+    purged_ids = await user_service.purge_overdue_deleted_accounts(db_session)
+    assert resident.id in purged_ids
+
+    await db_session.refresh(resident)
+    assert resident.full_name == "Deleted User"
+    assert resident.mobile != "9850000007"  # real number now freed up for reuse
+    assert resident.email is None
+    assert resident.data_purged_at is not None
+
+
+async def test_purge_leaves_accounts_within_retention_window_untouched(
+    client: AsyncClient, db_session: AsyncSession
+):
+    resident, society, _link = await _seed_resident_with_property(db_session, "9850000008")
+    headers = auth_headers(resident.id, society.id, Role.RESIDENT, [Role.RESIDENT])
+    await client.delete("/api/v1/users/me", headers=headers)
+
+    purged_ids = await user_service.purge_overdue_deleted_accounts(db_session)
+    assert resident.id not in purged_ids
+
+    await db_session.refresh(resident)
+    assert resident.full_name == "Delete Me"
+    assert resident.mobile == "9850000008"
+    assert resident.data_purged_at is None
+
+
+async def test_purge_does_not_reprocess_an_already_purged_account(
+    client: AsyncClient, db_session: AsyncSession
+):
+    resident, society, _link = await _seed_resident_with_property(db_session, "9850000009")
+    headers = auth_headers(resident.id, society.id, Role.RESIDENT, [Role.RESIDENT])
+    await client.delete("/api/v1/users/me", headers=headers)
+
+    await db_session.refresh(resident)
+    resident.deletion_requested_at = datetime.now(timezone.utc) - timedelta(
+        days=user_service.DELETION_RETENTION_DAYS + 1
+    )
+    await db_session.commit()
+
+    first_pass = await user_service.purge_overdue_deleted_accounts(db_session)
+    assert resident.id in first_pass
+
+    second_pass = await user_service.purge_overdue_deleted_accounts(db_session)
+    assert resident.id not in second_pass
 
 
 async def test_delete_account_blocklists_the_calling_access_token_immediately(

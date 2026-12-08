@@ -139,6 +139,23 @@ class User(Base, UUIDPKMixin, TimestampMixin):
     # default logo — Resident/Admin/Sub-admin only (app/api/v1/users.py).
     # NULL means "no custom photo".
     avatar_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # DPDP Act, 2023 Right to Erasure (user_service.delete_own_account) —
+    # set the moment a user requests self-deletion. status flips to
+    # INACTIVE (locking the account out) immediately, but the real PII
+    # (full_name/mobile/email/avatar_key) is kept as-is for a retention
+    # window after this timestamp, matching the society's own
+    # record-keeping period under its governing Co-operative Societies
+    # Act/bye-laws — see scripts/purge_deleted_accounts.py, which actually
+    # anonymizes it once that window has passed.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Set once scripts/purge_deleted_accounts.py has anonymized this row —
+    # distinguishes "deletion requested, still in the retention window"
+    # from "already purged" without string-matching the placeholder name.
+    data_purged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     society: Mapped["Society | None"] = relationship(
         back_populates="users", foreign_keys=[society_id]
