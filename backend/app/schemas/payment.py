@@ -86,6 +86,14 @@ class MaintenanceDueByLocationOut(BaseModel):
     total_amount: float
 
 
+class RazorpayStatusOut(BaseModel):
+    """Lets the frontend hide the "Online" payment option entirely rather
+    than offer it and fail — Razorpay is optional, including in
+    production (a society can launch on Manual UPI/Cash alone)."""
+
+    available: bool
+
+
 class RazorpayOrderIn(BaseModel):
     maintenance_due_id: uuid.UUID
 

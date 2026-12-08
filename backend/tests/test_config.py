@@ -19,10 +19,6 @@ _FULL_TWILIO = {
     "twilio_auth_token": "test-token",
     "twilio_messaging_service_sid": "MG-test",
 }
-_FULL_RAZORPAY = {
-    "razorpay_key_id": "rzp_test_abc123",
-    "razorpay_key_secret": "test-secret",
-}
 _PROD_SAFE_SECRETS = {
     "jwt_secret_key": "a" * 32,
     "database_url": "postgresql+asyncpg://user:pass@db.example.com:5432/housing_prod",
@@ -54,30 +50,15 @@ def test_production_with_only_account_sid_set_still_refuses():
         )
 
 
-def test_production_without_razorpay_refuses_to_construct():
-    with pytest.raises(ValueError, match="Razorpay"):
-        Settings(environment="production", **_FULL_TWILIO, cors_origins=["https://app.example.com"])
-
-
-def test_production_with_only_razorpay_key_id_set_still_refuses():
-    """Partial Razorpay config (e.g. a typo'd env var name) must not pass —
-    both pieces are required together, same as Twilio above."""
-    with pytest.raises(ValueError, match="Razorpay"):
-        Settings(
-            environment="production", **_FULL_TWILIO, razorpay_key_id="rzp_test_abc123",
-            cors_origins=["https://app.example.com"],
-        )
-
-
 def test_production_with_default_cors_wildcard_refuses_to_construct():
     with pytest.raises(ValueError, match="CORS_ORIGINS"):
-        Settings(environment="production", **_FULL_TWILIO, **_FULL_RAZORPAY)
+        Settings(environment="production", **_FULL_TWILIO)
 
 
 def test_production_with_everything_configured_is_allowed():
     Settings(
         environment="production", cors_origins=["https://app.example.com"],
-        **_FULL_TWILIO, **_FULL_RAZORPAY, **_PROD_SAFE_SECRETS,
+        **_FULL_TWILIO, **_PROD_SAFE_SECRETS,
     )
 
 
@@ -85,7 +66,19 @@ def test_production_with_twilio_from_number_instead_of_messaging_service_is_allo
     Settings(
         environment="production", cors_origins=["https://app.example.com"],
         twilio_account_sid="AC-test", twilio_auth_token="test-token", twilio_from_number="+12025550123",
-        **_FULL_RAZORPAY, **_PROD_SAFE_SECRETS,
+        **_PROD_SAFE_SECRETS,
+    )
+
+
+def test_production_without_razorpay_is_allowed():
+    """User-requested: a society can launch on Manual UPI/Cash alone — see
+    app/core/config.py's own comment on why this is deliberately not
+    required (unlike Twilio), and payment_service.submission's separate,
+    unconditional MOCK_ONLINE-in-production block for what still is."""
+    Settings(
+        environment="production", cors_origins=["https://app.example.com"],
+        **_FULL_TWILIO, **_PROD_SAFE_SECRETS,
+        razorpay_key_id=None, razorpay_key_secret=None,
     )
 
 
@@ -97,7 +90,7 @@ def test_invalid_environment_value_is_rejected():
 def test_production_with_short_jwt_secret_refuses_to_construct():
     with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
         Settings(
-            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO, **_FULL_RAZORPAY,
+            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO,
             jwt_secret_key="too-short", database_url=_PROD_SAFE_SECRETS["database_url"],
             redis_url=_PROD_SAFE_SECRETS["redis_url"],
         )
@@ -106,7 +99,7 @@ def test_production_with_short_jwt_secret_refuses_to_construct():
 def test_production_with_env_example_placeholder_jwt_secret_refuses_to_construct():
     with pytest.raises(ValueError, match="JWT_SECRET_KEY"):
         Settings(
-            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO, **_FULL_RAZORPAY,
+            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO,
             jwt_secret_key="change-this-to-any-long-random-string",
             database_url=_PROD_SAFE_SECRETS["database_url"], redis_url=_PROD_SAFE_SECRETS["redis_url"],
         )
@@ -115,7 +108,7 @@ def test_production_with_env_example_placeholder_jwt_secret_refuses_to_construct
 def test_production_with_localhost_database_url_refuses_to_construct():
     with pytest.raises(ValueError, match="DATABASE_URL"):
         Settings(
-            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO, **_FULL_RAZORPAY,
+            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO,
             jwt_secret_key=_PROD_SAFE_SECRETS["jwt_secret_key"],
             database_url="postgresql+asyncpg://user:pass@localhost:5432/housing_prod",
             redis_url=_PROD_SAFE_SECRETS["redis_url"],
@@ -125,7 +118,7 @@ def test_production_with_localhost_database_url_refuses_to_construct():
 def test_production_with_localhost_redis_url_refuses_to_construct():
     with pytest.raises(ValueError, match="REDIS_URL"):
         Settings(
-            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO, **_FULL_RAZORPAY,
+            environment="production", cors_origins=["https://app.example.com"], **_FULL_TWILIO,
             jwt_secret_key=_PROD_SAFE_SECRETS["jwt_secret_key"],
             database_url=_PROD_SAFE_SECRETS["database_url"], redis_url="redis://127.0.0.1:6379/0",
         )

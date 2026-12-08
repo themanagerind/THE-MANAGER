@@ -76,6 +76,10 @@ export interface WalletOut {
   balance: number;
 }
 
+export interface RazorpayStatusOut {
+  available: boolean;
+}
+
 export interface RazorpayOrderOut {
   razorpay_order_id: string;
   amount: number;
@@ -130,6 +134,11 @@ export const paymentsApi = {
   },
 
   myWallet: () => apiClient.get<WalletOut>("/payments/wallet/me"),
+
+  /** Razorpay is optional for a deployment (a society can launch on
+   * Manual UPI/Cash alone) — check this before showing "Online" at all,
+   * rather than offering it and failing. */
+  razorpayStatus: () => apiClient.get<RazorpayStatusOut>("/payments/razorpay/status"),
 
   /** Real online payment (replaces the old MOCK_ONLINE free-pay hole) —
    * two calls, not one: an Order first (nothing persisted backend-side

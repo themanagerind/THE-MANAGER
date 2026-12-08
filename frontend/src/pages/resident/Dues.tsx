@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useActiveProperty } from "@/hooks/useActiveProperty";
 import { paymentsApi, type MaintenanceDueOut } from "@/api/payments";
@@ -95,6 +95,20 @@ function PaymentModal({ due, onClose, onSuccess }: { due: MaintenanceDueOut; onC
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
 
+  // Razorpay is optional for a deployment (a society can launch on Manual
+  // UPI/Cash alone) — hide "Online" entirely rather than offer it and
+  // fail once clicked.
+  const razorpayStatusQuery = useQuery({
+    queryKey: ["payments", "razorpay-status"],
+    queryFn: () => paymentsApi.razorpayStatus().then((r) => r.data),
+  });
+  const onlineAvailable = razorpayStatusQuery.data?.available ?? true; // optimistic until known
+  useEffect(() => {
+    if (razorpayStatusQuery.data && !razorpayStatusQuery.data.available && method === "RAZORPAY") {
+      setMethod("MANUAL_UPI");
+    }
+  }, [razorpayStatusQuery.data, method]);
+
   function onFileSelected(file: File | null) {
     setProofFile(file);
     setProofPreviewUrl((prev) => {
@@ -170,7 +184,7 @@ function PaymentModal({ due, onClose, onSuccess }: { due: MaintenanceDueOut; onC
           <label className="block text-sm text-navy-muted mb-1">Payment method</label>
           <div className="flex gap-2">
             {([
-              { value: "RAZORPAY", label: "Online" },
+              ...(onlineAvailable ? [{ value: "RAZORPAY", label: "Online" }] : []),
               { value: "MANUAL_UPI", label: "UPI" },
               { value: "MANUAL_CASH", label: "Cash" },
             ] as { value: PaymentMethod; label: string }[]).map((opt) => (
