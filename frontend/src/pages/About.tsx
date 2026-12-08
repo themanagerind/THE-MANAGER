@@ -14,7 +14,9 @@ export function About() {
         <div className="flex flex-col items-center mb-4">
           <img src="/logo.png" alt="Housing Society Manager" className="w-20 h-20 rounded-full mb-3" />
           <h1 className="text-2xl font-bold text-navy tracking-wide">THE MANAGER</h1>
-          <p className="text-sm text-navy-muted mt-1">Society Manager</p>
+          <p className="mt-2 px-3 py-1 rounded bg-navy/10 text-navy text-xs font-bold uppercase tracking-wide">
+            Housing Society Management Service
+          </p>
         </div>
 
         <div className="space-y-4 rounded border border-line bg-white p-5 text-sm text-ink leading-relaxed">
