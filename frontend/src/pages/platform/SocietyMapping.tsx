@@ -512,6 +512,8 @@ function UnitsStep({
 
   return (
     <div className="space-y-3 max-w-md">
+      {rows.length > 0 && <AddFloorToHouse societyId={societyId} rows={rows} properties={properties} onChanged={onUnitsChanged} />}
+
       <p className="text-sm text-navy-muted">
         Pick a Wing (then a floor) or a Row, say how many flats/houses are on it, then type each one's actual
         number.
@@ -659,6 +661,154 @@ function UnitsStep({
   );
 }
 
+/**
+ * User-requested replacement for "scroll the whole Row's house list to
+ * find one, then click its buried + Add floor" — three boxes instead:
+ * pick the Row, pick the house (narrowed to that Row), type the new
+ * floor's number, Save. "Edit" beside Save covers fixing a typo'd house
+ * number without having to open the full list either.
+ */
+function AddFloorToHouse({
+  societyId, rows, properties, onChanged,
+}: {
+  societyId: string;
+  rows: SocietyLocationOut[];
+  properties: PropertyOut[];
+  onChanged: () => void;
+}) {
+  const [rowId, setRowId] = useState("");
+  const [houseId, setHouseId] = useState("");
+  const [floorSuffix, setFloorSuffix] = useState("");
+  const [editing, setEditing] = useState(false);
+  const [houseNumberDraft, setHouseNumberDraft] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const housesInRow = properties
+    .filter((p) => p.location_id === rowId)
+    .sort((a, b) => a.house_number.localeCompare(b.house_number, undefined, { numeric: true, sensitivity: "base" }));
+  const selectedHouse = housesInRow.find((h) => h.id === houseId);
+
+  const addFloor = useMutation({
+    mutationFn: () =>
+      societiesApi.addProperty(societyId, rowId, `${selectedHouse?.house_number}-${floorSuffix.trim()}`, "BUNGALOW"),
+    onSuccess: () => {
+      setFloorSuffix("");
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't add — that number may already be in use.")),
+  });
+
+  const saveEdit = useMutation({
+    mutationFn: () =>
+      societiesApi.updateProperty(societyId, selectedHouse!.id, rowId, houseNumberDraft.trim(), "BUNGALOW"),
+    onSuccess: () => {
+      setEditing(false);
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't save — that number may already be in use.")),
+  });
+
+  function handleRowChange(id: string) {
+    setRowId(id);
+    setHouseId("");
+    setFloorSuffix("");
+    setEditing(false);
+    setError(null);
+  }
+  function handleHouseChange(id: string) {
+    setHouseId(id);
+    setFloorSuffix("");
+    setEditing(false);
+    setError(null);
+  }
+
+  return (
+    <div className="space-y-2 border border-line rounded p-3 bg-paper">
+      <p className="text-sm font-medium text-navy">Add a floor to an existing house</p>
+      <div className="grid grid-cols-3 gap-2">
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">Row</label>
+          <select
+            value={rowId}
+            onChange={(e) => handleRowChange(e.target.value)}
+            className="w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+          >
+            <option value="">Select a Row</option>
+            {rows.map((r) => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">House</label>
+          <select
+            value={houseId}
+            onChange={(e) => handleHouseChange(e.target.value)}
+            disabled={!rowId}
+            className="w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy disabled:bg-paper"
+          >
+            <option value="">Select a house</option>
+            {housesInRow.map((h) => (
+              <option key={h.id} value={h.id}>{h.house_number}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">New floor number</label>
+          <input
+            value={floorSuffix}
+            onChange={(e) => setFloorSuffix(e.target.value)}
+            placeholder="e.g. 1 or G"
+            disabled={!houseId}
+            className="w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy disabled:bg-paper"
+          />
+        </div>
+      </div>
+
+      <div className="flex items-center gap-3">
+        <Button
+          variant="secondary"
+          loading={addFloor.isPending}
+          disabled={!houseId || !floorSuffix.trim()}
+          onClick={() => addFloor.mutate()}
+        >
+          Save
+        </Button>
+        {houseId && !editing && (
+          <button
+            type="button"
+            onClick={() => { setHouseNumberDraft(selectedHouse?.house_number ?? ""); setEditing(true); }}
+            className="text-xs text-navy-muted hover:text-navy underline"
+          >
+            Edit &quot;{selectedHouse?.house_number}&quot;
+          </button>
+        )}
+      </div>
+
+      {editing && selectedHouse && (
+        <div className="flex items-center gap-2 pl-1">
+          <input
+            value={houseNumberDraft}
+            onChange={(e) => setHouseNumberDraft(e.target.value)}
+            autoFocus
+            className="px-2 py-1 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+          />
+          <Button variant="secondary" loading={saveEdit.isPending} disabled={!houseNumberDraft.trim()} onClick={() => saveEdit.mutate()}>
+            Save
+          </Button>
+          <button type="button" onClick={() => setEditing(false)} className="text-xs text-navy-muted hover:text-danger px-1">
+            Cancel
+          </button>
+        </div>
+      )}
+
+      {error && <p className="text-xs text-danger">{error}</p>}
+    </div>
+  );
+}
+
 function ExistingUnitRow({
   societyId, unit, locationId, unitPrefix, houseType, floors, onChanged,
 }: {
@@ -721,23 +871,10 @@ function ExistingUnitRow({
   });
   const floorsDirty = Number(floorsAboveGround) !== unit.floors_above_ground;
 
-  // Bungalow-only — a house whose floors are occupied independently (e.g.
-  // ground floor is one family, first floor another) needs each floor as
-  // its OWN Property so each can be linked to a different Resident. Adds
-  // a sibling house under the same Row, numbered off this one.
-  const [addingFloor, setAddingFloor] = useState(false);
-  const [floorSuffix, setFloorSuffix] = useState("");
-  const addFloorUnit = useMutation({
-    mutationFn: () =>
-      societiesApi.addProperty(societyId, locationId, `${unit.house_number}-${floorSuffix.trim()}`, "BUNGALOW"),
-    onSuccess: () => {
-      setAddingFloor(false);
-      setFloorSuffix("");
-      setError(null);
-      onChanged();
-    },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't add — that number may already be in use.")),
-  });
+  // Adding a floor as its own Property (ground floor one family, first
+  // floor another) moved to the dedicated AddFloorToHouse tool above —
+  // picking the house from a dropdown there instead of scrolling this
+  // list to find it and click a "+ Add floor" buried in its row.
 
   function handleDelete() {
     if (window.confirm(`Delete "${unit.house_number}"? This can't be undone.`)) {
@@ -784,15 +921,6 @@ function ExistingUnitRow({
           >
             Edit
           </button>
-          {!isWing && (
-            <button
-              type="button"
-              onClick={() => { setAddingFloor((v) => !v); setError(null); }}
-              className="text-xs text-navy-muted hover:text-navy underline"
-            >
-              + Add floor
-            </button>
-          )}
           <button
             type="button"
             onClick={handleDelete}
@@ -802,32 +930,6 @@ function ExistingUnitRow({
             Delete
           </button>
         </div>
-        {addingFloor && (
-          <div className="flex items-center gap-1.5 pl-3">
-            <span className="text-xs text-navy-muted whitespace-nowrap">
-              Ground floor, 1st floor, etc. rented/owned separately? Give this floor its own number:
-            </span>
-            <span className="text-xs text-navy-muted whitespace-nowrap">{unit.house_number}-</span>
-            <input
-              value={floorSuffix}
-              onChange={(e) => setFloorSuffix(e.target.value)}
-              placeholder="e.g. 1 or G"
-              autoFocus
-              className="w-20 px-1.5 py-1 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-            />
-            <Button
-              variant="secondary"
-              loading={addFloorUnit.isPending}
-              disabled={!floorSuffix.trim()}
-              onClick={() => addFloorUnit.mutate()}
-            >
-              Add
-            </Button>
-            <button type="button" onClick={() => setAddingFloor(false)} className="text-xs text-navy-muted hover:text-danger px-1">
-              Cancel
-            </button>
-          </div>
-        )}
         {error && <p className="text-xs text-danger">{error}</p>}
       </li>
     );
