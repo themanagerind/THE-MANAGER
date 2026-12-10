@@ -62,7 +62,13 @@ function useHeaderIdentity(activeRole: string | null) {
 
 export function AppShell() {
   const { t } = useTranslation();
-  const { activeRole, logout } = useAuth();
+  const { activeRole, logout, logoutAll } = useAuth();
+
+  function handleLogoutAll() {
+    if (window.confirm(t("common.logOutAllDevicesConfirm"))) {
+      void logoutAll();
+    }
+  }
   const [menuOpen, setMenuOpen] = useState(false);
   const items = activeRole ? navByRole[activeRole] : [];
   const { label: headerLabel, hasAvatar } = useHeaderIdentity(activeRole);
@@ -128,6 +134,9 @@ export function AppShell() {
           <button onClick={() => void logout()} className="w-full text-left px-3 py-2 rounded text-sm text-white/70 hover:text-white hover:bg-white/5">
             {t("common.logOut")}
           </button>
+          <button onClick={handleLogoutAll} className="w-full text-left px-3 py-2 rounded text-sm text-white/50 hover:text-white hover:bg-white/5">
+            {t("common.logOutAllDevices")}
+          </button>
         </div>
       </aside>
 
@@ -165,8 +174,11 @@ export function AppShell() {
           <NavLink to="/profile" onClick={() => setMenuOpen(false)} className="block text-sm text-white/80">
             {t("common.myProfile")}
           </NavLink>
-          <button onClick={() => void logout()} className="text-sm text-white/80">
+          <button onClick={() => void logout()} className="block text-sm text-white/80">
             {t("common.logOut")}
+          </button>
+          <button onClick={handleLogoutAll} className="block text-sm text-white/60">
+            {t("common.logOutAllDevices")}
           </button>
         </div>
       )}

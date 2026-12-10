@@ -19,6 +19,7 @@ from app.schemas.resident import (
     ResidentApprovalIn,
     ResidentOut,
     ResidentSignupIn,
+    VisitorPreferenceUpdateIn,
 )
 from app.services import resident_service
 from app.services.scope_service import subadmin_has_scope_over_property
@@ -128,6 +129,21 @@ async def update_owner_contact(
     for why this exists (a Tenant can sign up with no Owner account in
     the system at all)."""
     link = await resident_service.update_owner_contact(db, current.society_id, current.user_id, link_id, body)
+    return PropertyResidentOut.model_validate(link)
+
+
+@router.patch("/property-links/{link_id}/visitor-preference", response_model=PropertyResidentOut)
+async def update_visitor_preference(
+    link_id: uuid.UUID,
+    body: VisitorPreferenceUpdateIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+) -> PropertyResidentOut:
+    """A Resident self-setting, on their own Profile page, "only let in
+    visitors I've pre-approved" for one of their own active property
+    links — see resident_service.update_visitor_preference's docstring
+    for what this does/doesn't change elsewhere."""
+    link = await resident_service.update_visitor_preference(db, current.society_id, current.user_id, link_id, body)
     return PropertyResidentOut.model_validate(link)
 
 

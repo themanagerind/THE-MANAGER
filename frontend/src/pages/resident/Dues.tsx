@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { useQuery, useQueryClient, useMutation } from "@tanstack/react-query";
 import { useActiveProperty } from "@/hooks/useActiveProperty";
 import { paymentsApi, type MaintenanceDueOut } from "@/api/payments";
+import { openRazorpayCheckout } from "@/payments/razorpayCheckout";
 import { PropertySelector } from "@/components/PropertySelector";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
@@ -88,11 +89,25 @@ export function ResidentDues() {
 }
 
 function PaymentModal({ due, onClose, onSuccess }: { due: MaintenanceDueOut; onClose: () => void; onSuccess: () => void }) {
-  const [method, setMethod] = useState<PaymentMethod>("MOCK_ONLINE");
+  const [method, setMethod] = useState<PaymentMethod>("RAZORPAY");
   const [referenceNumber, setReferenceNumber] = useState("");
   const [proofFile, setProofFile] = useState<File | null>(null);
   const [proofPreviewUrl, setProofPreviewUrl] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+
+  // Razorpay is optional for a deployment (a society can launch on Manual
+  // UPI/Cash alone) — hide "Online" entirely rather than offer it and
+  // fail once clicked.
+  const razorpayStatusQuery = useQuery({
+    queryKey: ["payments", "razorpay-status"],
+    queryFn: () => paymentsApi.razorpayStatus().then((r) => r.data),
+  });
+  const onlineAvailable = razorpayStatusQuery.data?.available ?? true; // optimistic until known
+  useEffect(() => {
+    if (razorpayStatusQuery.data && !razorpayStatusQuery.data.available && method === "RAZORPAY") {
+      setMethod("MANUAL_UPI");
+    }
+  }, [razorpayStatusQuery.data, method]);
 
   function onFileSelected(file: File | null) {
     setProofFile(file);
@@ -102,33 +117,58 @@ function PaymentModal({ due, onClose, onSuccess }: { due: MaintenanceDueOut; onC
     });
   }
 
+  const isManual = method === "MANUAL_UPI" || method === "MANUAL_CASH";
+
   const submit = useMutation({
     mutationFn: async () => {
-      const isManual = method !== "MOCK_ONLINE";
-      const proofType: ProofType | undefined = isManual ? (method === "MANUAL_UPI" ? "UPI_SCREENSHOT" : "CASH_RECEIPT") : undefined;
+      if (method === "RAZORPAY") {
+        // Three steps, not one call: create an Order (nothing persisted
+        // backend-side yet), open Razorpay's own Checkout for the actual
+        // payment, then verify what it hands back. Replaces the old
+        // MOCK_ONLINE single-call "pay" that collected no real money.
+        const { data: order } = await paymentsApi.createRazorpayOrder(due.id);
+        if (!order.razorpay_key_id) {
+          throw new Error("Online payment isn't set up yet for this society — pay by UPI or cash instead.");
+        }
+        const result = await openRazorpayCheckout({
+          keyId: order.razorpay_key_id,
+          orderId: order.razorpay_order_id,
+          amountRupees: order.amount,
+          currency: order.currency,
+        });
+        const { data } = await paymentsApi.verifyRazorpayPayment({
+          maintenance_due_id: due.id,
+          razorpay_order_id: result.razorpay_order_id,
+          razorpay_payment_id: result.razorpay_payment_id,
+          razorpay_signature: result.razorpay_signature,
+        });
+        return data;
+      }
+
+      const proofType: ProofType | undefined = method === "MANUAL_UPI" ? "UPI_SCREENSHOT" : "CASH_RECEIPT";
 
       // Section 14.2/14.3: upload the actual image first (audit fix — this
       // used to be a pasted URL with no real upload behind it), then
       // submit the payment referencing the returned file_url.
       let proofFileUrl: string | undefined;
-      if (isManual && proofFile) {
+      if (proofFile) {
         const { data } = await paymentsApi.uploadProof(proofFile);
         proofFileUrl = data.file_url;
       }
 
-      return paymentsApi.submit({
+      const { data } = await paymentsApi.submit({
         maintenance_due_id: due.id,
         payment_method: method,
         reference_number: referenceNumber || undefined,
         proof_type: proofType,
         proof_file_url: proofFileUrl,
       });
+      return data;
     },
     onSuccess,
     onError: (e) => setError(apiErrorMessage(e, "Payment could not be submitted.")),
   });
 
-  const isManual = method !== "MOCK_ONLINE";
   const canSubmit = !isManual || !!proofFile;
 
   return (
@@ -144,7 +184,7 @@ function PaymentModal({ due, onClose, onSuccess }: { due: MaintenanceDueOut; onC
           <label className="block text-sm text-navy-muted mb-1">Payment method</label>
           <div className="flex gap-2">
             {([
-              { value: "MOCK_ONLINE", label: "Online" },
+              ...(onlineAvailable ? [{ value: "RAZORPAY", label: "Online" }] : []),
               { value: "MANUAL_UPI", label: "UPI" },
               { value: "MANUAL_CASH", label: "Cash" },
             ] as { value: PaymentMethod; label: string }[]).map((opt) => (

@@ -12,7 +12,7 @@ from app.core.security import CurrentUser, get_current_user, require_role
 from app.models.identity import User
 from app.models.enums import Role
 from app.schemas.user import ProfileUpdateIn, UserOut
-from app.services import upload_service, user_service
+from app.services import auth_service, upload_service, user_service
 
 router = APIRouter(prefix="/users", tags=["users"])
 
@@ -86,3 +86,32 @@ async def get_my_avatar(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No profile photo set")
     path = upload_service.resolve_avatar_path(user.avatar_key)
     return FileResponse(path)
+
+
+@router.delete("/me")
+async def delete_my_account(
+    current: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> dict:
+    """DPDP Act, 2023 Right to Erasure — self-service, User-requested.
+    Blocked for an Admin or Sub-admin (checked against every role this
+    account currently holds, not just whichever one is active in this
+    request's JWT — Section 4 dual-role accounts) since deleting either
+    outright could leave a society without governance; they resign from
+    that role first (existing flows: POST /admin-change/resign,
+    POST /subadmins/resignation-request), then can delete their account.
+    Locks the account out immediately, but the actual PII erasure is
+    deferred for a retention window — see user_service.delete_own_account
+    for the two-stage process (never a hard DELETE)."""
+    roles = await user_service.active_roles_for(db, current.user_id)
+    if Role.ADMIN in roles or Role.SUB_ADMIN in roles:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "You're currently an Admin or Sub-admin — resign from that role first, then you can "
+            "delete your account.",
+        )
+    await user_service.delete_own_account(db, current.user_id)
+    # Same as /auth/logout-all: kills every device's session immediately,
+    # including the one that just authenticated this very call.
+    await auth_service.logout(current.user_id, None, current.access_jti, current.access_exp)
+    return {"message": "Account deleted"}

@@ -70,6 +70,18 @@ def test_production_with_twilio_from_number_instead_of_messaging_service_is_allo
     )
 
 
+def test_production_without_razorpay_is_allowed():
+    """User-requested: a society can launch on Manual UPI/Cash alone — see
+    app/core/config.py's own comment on why this is deliberately not
+    required (unlike Twilio), and payment_service.submission's separate,
+    unconditional MOCK_ONLINE-in-production block for what still is."""
+    Settings(
+        environment="production", cors_origins=["https://app.example.com"],
+        **_FULL_TWILIO, **_PROD_SAFE_SECRETS,
+        razorpay_key_id=None, razorpay_key_secret=None,
+    )
+
+
 def test_invalid_environment_value_is_rejected():
     with pytest.raises(ValueError):
         Settings(environment="prod")  # not one of the three exact literals

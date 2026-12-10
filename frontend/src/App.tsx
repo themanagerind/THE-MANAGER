@@ -4,6 +4,8 @@ import { ProtectedRoute } from "@/routes/ProtectedRoute";
 import { AppShell } from "@/layouts/AppShell";
 import { Login } from "@/pages/Login";
 import { Signup } from "@/pages/Signup";
+import { About } from "@/pages/About";
+import { PrivacyPolicy } from "@/pages/PrivacyPolicy";
 import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { PlatformSocieties } from "@/pages/platform/Societies";
 import { PlatformReports } from "@/pages/platform/Reports";
@@ -63,6 +65,14 @@ export function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/signup" element={<Signup />} />
+      {/* Public — reachable logged-out (Login footer) and logged-in
+          (Profile page), so these sit outside ProtectedRoute/AppShell. */}
+      <Route path="/about" element={<About />} />
+      {/* Account deletion lives at the bottom of this same page
+          (PrivacyPolicy.tsx's DeleteAccountSection) — user-requested, and
+          it doubles as the web-reachable path Google Play's
+          account-deletion policy requires. */}
+      <Route path="/privacy-policy" element={<PrivacyPolicy />} />
 
       <Route element={<ProtectedRoute />}>
         <Route element={<AppShell />}>

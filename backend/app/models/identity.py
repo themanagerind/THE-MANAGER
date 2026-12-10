@@ -139,6 +139,23 @@ class User(Base, UUIDPKMixin, TimestampMixin):
     # default logo — Resident/Admin/Sub-admin only (app/api/v1/users.py).
     # NULL means "no custom photo".
     avatar_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # DPDP Act, 2023 Right to Erasure (user_service.delete_own_account) —
+    # set the moment a user requests self-deletion. status flips to
+    # INACTIVE (locking the account out) immediately, but the real PII
+    # (full_name/mobile/email/avatar_key) is kept as-is for a retention
+    # window after this timestamp, matching the society's own
+    # record-keeping period under its governing Co-operative Societies
+    # Act/bye-laws — see scripts/purge_deleted_accounts.py, which actually
+    # anonymizes it once that window has passed.
+    deletion_requested_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    # Set once scripts/purge_deleted_accounts.py has anonymized this row —
+    # distinguishes "deletion requested, still in the retention window"
+    # from "already purged" without string-matching the placeholder name.
+    data_purged_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
 
     society: Mapped["Society | None"] = relationship(
         back_populates="users", foreign_keys=[society_id]
@@ -303,6 +320,13 @@ class PropertyResident(Base, UUIDPKMixin):
     # own Profile page (resident_service.update_owner_contact).
     owner_contact_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
     owner_contact_mobile: Mapped[str | None] = mapped_column(String(15), nullable=True)
+    # User-requested: a Resident's own opt-in, self-set from their Profile
+    # page — "only let in visitors I've pre-approved". Doesn't change the
+    # existing Guard walk-in flow (every active resident still gets an
+    # Allow/Deny push either way) — it only surfaces a warning to the
+    # Guard at flat-lookup time (visitor_service.lookup_flat_for_guard),
+    # so they know to double-check with the Resident before proceeding.
+    requires_pre_approved_visitors_only: Mapped[bool] = mapped_column(nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False
     )

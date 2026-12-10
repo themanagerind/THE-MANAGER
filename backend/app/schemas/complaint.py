@@ -9,8 +9,12 @@ from app.models.enums import ComplaintStatus
 
 class ComplaintCreateIn(BaseModel):
     property_id: uuid.UUID
-    category: str
-    title: str
+    # max_length matches the Complaint model's columns (Postgres VARCHAR
+    # limits) — audit fix: without these, an oversized value used to pass
+    # Pydantic validation and crash with a raw 500 at the DB insert
+    # instead of a clean 422.
+    category: str = Field(max_length=100)
+    title: str = Field(max_length=200)
     description: str
     # Offline-queue dedupe key (Section 37 pattern) — a queued create
     # replayed after already succeeding is a safe 409, not a duplicate.

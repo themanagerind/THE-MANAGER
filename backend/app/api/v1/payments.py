@@ -18,11 +18,15 @@ from app.schemas.payment import (
     MaintenanceDueOut,
     PaymentOut,
     PaymentProofOut,
+    RazorpayOrderIn,
+    RazorpayOrderOut,
+    RazorpayStatusOut,
+    RazorpayVerifyIn,
     RejectPaymentIn,
     SubmitPaymentIn,
     WalletOut,
 )
-from app.services import maintenance_service, payment_service, upload_service, wallet_service
+from app.services import maintenance_service, payment_service, razorpay_service, upload_service, wallet_service
 from app.services.scope_service import resident_owns_or_rents_property, subadmin_has_scope_over_property
 
 router = APIRouter(prefix="/payments", tags=["payments"])
@@ -124,6 +128,43 @@ async def submit_payment(
     """Section 14 — Resident submits payment (mock online -> auto PAID;
     manual -> proof required -> PENDING_APPROVAL)."""
     payment = await payment_service.submit_payment(db, current.society_id, current.user_id, body)
+    return await payment_service.payment_out(db, payment)
+
+
+@router.get("/razorpay/status", response_model=RazorpayStatusOut)
+async def razorpay_status(
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+) -> RazorpayStatusOut:
+    """Lets the frontend hide "Online" entirely when Razorpay isn't
+    configured for this deployment, rather than offer it and fail —
+    Razorpay is optional (app/core/config.py)."""
+    return RazorpayStatusOut(available=razorpay_service.is_configured())
+
+
+@router.post("/razorpay/order", response_model=RazorpayOrderOut)
+async def create_razorpay_order(
+    body: RazorpayOrderIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+) -> RazorpayOrderOut:
+    """Step 1 of the real "Online" payment flow (replaces MOCK_ONLINE) —
+    creates a Razorpay Order for this due's current total. See
+    payment_service.razorpay_flow for why nothing is persisted here."""
+    return await payment_service.create_razorpay_order(
+        db, current.society_id, current.user_id, body.maintenance_due_id
+    )
+
+
+@router.post("/razorpay/verify", response_model=PaymentOut)
+async def verify_razorpay_payment(
+    body: RazorpayVerifyIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+) -> PaymentOut:
+    """Step 2 — called once Razorpay Checkout completes. Verifies the
+    gateway's own signature (and re-fetches the order to confirm it was
+    actually captured) before ever marking anything PAID."""
+    payment = await payment_service.verify_razorpay_payment(db, current.society_id, current.user_id, body)
     return await payment_service.payment_out(db, payment)
 
 

@@ -15,6 +15,11 @@ export interface PropertyResidentLink {
    * Owner's own link. */
   owner_contact_name: string | null;
   owner_contact_mobile: string | null;
+  /** Resident's own opt-in (see residentsApi.updateVisitorPreference) —
+   * "only let in visitors I've pre-approved". Surfaced to the Guard as a
+   * warning at flat-lookup time; doesn't change the walk-in Allow/Deny
+   * flow itself. */
+  requires_pre_approved_visitors_only: boolean;
 }
 
 export interface PropertyOut {

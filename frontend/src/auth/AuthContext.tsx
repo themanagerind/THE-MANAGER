@@ -37,6 +37,14 @@ interface AuthContextValue extends AuthState {
   selectAccount: (userId: string) => Promise<void>;
   switchRole: (role: Role) => Promise<void>;
   logout: () => Promise<void>;
+  /** User-requested "logout from all devices" — revokes every refresh
+   * token this account holds, then clears local state same as logout. */
+  logoutAll: () => Promise<void>;
+  /** Called right after DELETE /users/me succeeds — the backend has
+   * already revoked every session for this account server-side (same
+   * mechanism as logoutAll), so there's no server call left to make
+   * here, just the same local cleanup logout()/logoutAll() do. */
+  onAccountDeleted: () => Promise<void>;
   /** Re-pulls available_roles from GET /auth/me (always fresh from the
    * DB — see CurrentUser's docstring) and updates local state/storage.
    * Needed because a mid-session action can grant a new role (e.g. an
@@ -226,9 +234,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setState({ isAuthenticated: false, activeRole: null, availableRoles: [], userId: null, societyId: null, isBootstrapping: false });
   }, []);
 
+  const logoutAll = useCallback(async () => {
+    try {
+      await authApi.logoutAll();
+    } catch {
+      // Best-effort — clear local state regardless of server response.
+    }
+    tokenStorage.clear();
+    await clearPwaCaches();
+    resetQueryCache();
+    setState({ isAuthenticated: false, activeRole: null, availableRoles: [], userId: null, societyId: null, isBootstrapping: false });
+  }, []);
+
+  const onAccountDeleted = useCallback(async () => {
+    tokenStorage.clear();
+    await clearPwaCaches();
+    resetQueryCache();
+    setState({ isAuthenticated: false, activeRole: null, availableRoles: [], userId: null, societyId: null, isBootstrapping: false });
+  }, []);
+
   const value = useMemo(
-    () => ({ ...state, requestOtp, verifyOtp, selectAccount, switchRole, logout, refreshAvailableRoles }),
-    [state, requestOtp, verifyOtp, selectAccount, switchRole, logout, refreshAvailableRoles]
+    () => ({
+      ...state, requestOtp, verifyOtp, selectAccount, switchRole, logout, logoutAll, onAccountDeleted,
+      refreshAvailableRoles,
+    }),
+    [state, requestOtp, verifyOtp, selectAccount, switchRole, logout, logoutAll, onAccountDeleted, refreshAvailableRoles]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

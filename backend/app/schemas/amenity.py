@@ -2,13 +2,13 @@
 import uuid
 from datetime import date, datetime, time
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import BookingStatus
 
 
 class AmenityCreateIn(BaseModel):
-    name: str
+    name: str = Field(max_length=150)  # matches Amenity.name's VARCHAR(150)
     description: str | None = None
 
 

@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import get_settings
 from app.core.rate_limit import enforce_rate_limit
 from app.models.enums import MaintenanceDueStatus, PaymentAuditAction, PaymentMethod, PaymentStatus, Role, UserStatus
 from app.models.identity import Property, PropertyResident, User, UserRole
@@ -20,7 +21,7 @@ _SUBMIT_MAX_PER_HOUR = 20
 _SUBMIT_RATE_WINDOW_SECONDS = 3600
 
 
-async def _active_resident_authorized_for_property(
+async def active_resident_authorized_for_property(
     db: AsyncSession, resident_id: uuid.UUID, property_id: uuid.UUID, society_id: uuid.UUID
 ) -> bool:
     """Section 49.2 active-resident payment authorization: resident must be
@@ -106,7 +107,7 @@ async def submit_payment(
     if due.status == MaintenanceDueStatus.PAID:
         raise HTTPException(status.HTTP_409_CONFLICT, "This due is already paid")
 
-    if not await _active_resident_authorized_for_property(db, resident_id, due.property_id, society_id):
+    if not await active_resident_authorized_for_property(db, resident_id, due.property_id, society_id):
         raise HTTPException(
             status.HTTP_403_FORBIDDEN,
             "Resident is not actively linked to this property, or has no active Resident role",
@@ -125,6 +126,30 @@ async def submit_payment(
     if pending is not None:
         raise HTTPException(
             status.HTTP_409_CONFLICT, "This due already has a payment pending approval"
+        )
+
+    # Play Store compliance audit finding: MOCK_ONLINE auto-PAIDs with zero
+    # money collected — a legitimate test stand-in, a Deceptive-Behavior
+    # policy risk (and a straight free-payments hole) if it ever reached a
+    # real deployment. app/core/config.py already refuses to even boot in
+    # production without Razorpay configured; this is the second,
+    # independent gate — blocking the call itself, not just relying on the
+    # frontend to stop offering it — in case something still reaches this
+    # endpoint directly.
+    if body.payment_method == PaymentMethod.MOCK_ONLINE and get_settings().environment == "production":
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "MOCK_ONLINE is not available in production — use the real Razorpay flow "
+            "(POST /payments/razorpay/order then /payments/razorpay/verify) instead.",
+        )
+    # RAZORPAY only ever reaches PAID through payment_service.razorpay_flow,
+    # which verifies the gateway's own signature first — never accepted
+    # here, where nothing verifies a real payment actually happened.
+    if body.payment_method == PaymentMethod.RAZORPAY:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "RAZORPAY payments must go through POST /payments/razorpay/order and "
+            "/payments/razorpay/verify, not this endpoint.",
         )
 
     is_manual = body.payment_method in (PaymentMethod.MANUAL_UPI, PaymentMethod.MANUAL_CASH)

@@ -10,3 +10,4 @@ python-jose[cryptography]>=3.3
 python-multipart>=0.0.9
 twilio>=9.0
 pywebpush>=2.0
+razorpay>=1.4

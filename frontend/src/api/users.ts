@@ -30,4 +30,9 @@ export const usersApi = {
     });
   },
   removeAvatar: () => apiClient.delete<UserProfileOut>("/users/me/avatar"),
+  /** DPDP Act, 2023 Right to Erasure — self-service. 409s for an Admin or
+   * Sub-admin (any role they currently hold, not just the active one) —
+   * they resign from that role first. Kills every session server-side;
+   * caller still needs to clear local auth state (see AuthContext). */
+  deleteMyAccount: () => apiClient.delete<{ message: string }>("/users/me"),
 };

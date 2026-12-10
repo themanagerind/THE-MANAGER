@@ -70,6 +70,17 @@ class Settings(BaseSettings):
     twilio_messaging_service_sid: str | None = None
     sms_default_country_code: str = "+91"  # prefixed to bare 10-digit mobiles
 
+    # Razorpay (real online maintenance-due payments) — optional, including
+    # in production: a society can launch on Manual UPI/Cash alone and add
+    # this later. Leave both unset and "Online" just isn't offered
+    # (GET /payments/razorpay/status) — PaymentMethod.MOCK_ONLINE stays
+    # available as a dev/test-only stand-in either way, but is blocked
+    # outright once ENVIRONMENT=production regardless of these two (see
+    # payment_service.submission). Get them from the Razorpay Dashboard ->
+    # Settings -> API Keys.
+    razorpay_key_id: str | None = None
+    razorpay_key_secret: str | None = None
+
     # TEMPORARY, until Twilio SMS is fully active: when true, POST /auth/otp/
     # request echoes the OTP in the response (shown on the Login screen) even
     # outside development. Anyone who knows a mobile number can then log in as
@@ -130,6 +141,14 @@ class Settings(BaseSettings):
                 "sms_service.send_otp_sms silently falls back to logging every "
                 "resident's real OTP in plaintext. Configure Twilio before deploying."
             )
+        # Razorpay is deliberately NOT required to boot, unlike Twilio above —
+        # a society can launch on Manual UPI/Cash alone (a fully working,
+        # Admin-approved payment path) and add online payment later. What
+        # IS still absolute: MOCK_ONLINE (payment_service.submission) is
+        # blocked outright once ENVIRONMENT=production regardless of
+        # whether Razorpay is configured, and "Online" simply isn't offered
+        # (GET /payments/razorpay/status) until it is — never silently
+        # auto-approved with no money collected either way.
         if self.cors_origins == ["*"]:
             raise ValueError(
                 "CORS_ORIGINS defaults to '*' (every origin) and is still unset — "

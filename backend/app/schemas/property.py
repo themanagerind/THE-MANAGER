@@ -8,7 +8,7 @@ from app.models.enums import HouseType, LocationType, PropertyStatus
 
 
 class SocietyLocationCreateIn(BaseModel):
-    name: str
+    name: str = Field(max_length=100)  # matches SocietyLocation.name's VARCHAR(100)
     location_type: LocationType
 
 
@@ -18,7 +18,7 @@ class SocietyLocationUpdateIn(BaseModel):
     update_location enforces this; nothing in the DB itself would catch a
     Wing full of FLATs silently becoming a ROW)."""
 
-    name: str
+    name: str = Field(max_length=100)
     location_type: LocationType
 
 
@@ -34,7 +34,7 @@ class SocietyLocationOut(BaseModel):
 
 class PropertyCreateIn(BaseModel):
     location_id: uuid.UUID
-    house_number: str
+    house_number: str = Field(max_length=50)  # matches Property.house_number's VARCHAR(50)
     house_type: HouseType
     floor_number: int | None = None
 
@@ -52,7 +52,7 @@ class PropertyUpdateIn(BaseModel):
     SocietyLocationUpdateIn."""
 
     location_id: uuid.UUID
-    house_number: str
+    house_number: str = Field(max_length=50)
     house_type: HouseType
     floor_number: int | None = None
 

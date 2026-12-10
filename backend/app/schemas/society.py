@@ -13,16 +13,20 @@ class SocietySignupIn(BaseModel):
     Creates the Society (PENDING) and the Admin user (PENDING) together —
     both wait for Platform Owner approval before either becomes usable."""
 
-    society_name: str
-    society_code: str
+    # max_length matches the Society/User models' VARCHAR columns — audit
+    # fix: without these, an oversized value used to pass Pydantic
+    # validation and crash with a raw 500 at the DB insert instead of a
+    # clean 422.
+    society_name: str = Field(max_length=200)
+    society_code: str = Field(max_length=50)
     address: str | None = None
-    city: str | None = None
-    state: str | None = None
-    pincode: str | None = None
+    city: str | None = Field(default=None, max_length=100)
+    state: str | None = Field(default=None, max_length=100)
+    pincode: str | None = Field(default=None, max_length=10)
 
-    admin_full_name: str
-    admin_mobile: str
-    admin_email: str | None = None
+    admin_full_name: str = Field(max_length=150)
+    admin_mobile: str = Field(max_length=15)
+    admin_email: str | None = Field(default=None, max_length=255)
 
 
 class SocietySignupOut(BaseModel):
@@ -51,11 +55,11 @@ class SocietyCreateIn(BaseModel):
     may not have it handy at creation and can add it later via
     SocietyUpdateIn."""
 
-    name: str
+    name: str = Field(max_length=200)
     address: str
-    city: str
-    state: str
-    pincode: str
+    city: str = Field(max_length=100)
+    state: str = Field(max_length=100)
+    pincode: str = Field(max_length=10)
     locations: list[SocietyLocationCreateIn] = []
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
@@ -77,11 +81,11 @@ class SocietyUpdateIn(BaseModel):
     `longitude` are optional here too, same as SocietyCreateIn — sending
     neither clears any GPS pin already on record."""
 
-    name: str
+    name: str = Field(max_length=200)
     address: str
-    city: str
-    state: str
-    pincode: str
+    city: str = Field(max_length=100)
+    state: str = Field(max_length=100)
+    pincode: str = Field(max_length=10)
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
 

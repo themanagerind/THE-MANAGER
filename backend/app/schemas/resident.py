@@ -2,7 +2,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import RelationshipType, RoleRequestStatus, UserStatus
 
@@ -19,9 +19,12 @@ class ResidentSignupIn(BaseModel):
     stays PENDING until the Admin reviews it, so the Admin judges the
     real-world situation at approval time instead."""
 
-    full_name: str
-    mobile: str
-    email: str | None = None
+    # max_length matches the User model's VARCHAR columns — audit fix: an
+    # oversized value used to pass Pydantic validation and crash with a
+    # raw 500 at the DB insert instead of a clean 422.
+    full_name: str = Field(max_length=150)
+    mobile: str = Field(max_length=15)
+    email: str | None = Field(default=None, max_length=255)
     society_id: uuid.UUID
     property_id: uuid.UUID
     relationship_type: RelationshipType
@@ -78,8 +81,17 @@ class PropertyResidentOut(BaseModel):
     end_date: date | None
     owner_contact_name: str | None
     owner_contact_mobile: str | None
+    requires_pre_approved_visitors_only: bool
 
     model_config = {"from_attributes": True}
+
+
+class VisitorPreferenceUpdateIn(BaseModel):
+    """A Resident's own opt-in, from their Profile page, on one of their
+    own active property links — see PropertyResident.requires_pre_
+    approved_visitors_only for what this does/doesn't change."""
+
+    requires_pre_approved_visitors_only: bool
 
 
 class OwnerContactUpdateIn(BaseModel):
@@ -91,8 +103,8 @@ class OwnerContactUpdateIn(BaseModel):
     the Owner actually is. Both fields optional — either can be cleared by
     passing an empty string/null."""
 
-    owner_contact_name: str | None = None
-    owner_contact_mobile: str | None = None
+    owner_contact_name: str | None = Field(default=None, max_length=150)
+    owner_contact_mobile: str | None = Field(default=None, max_length=15)
 
 
 class PropertyLinkRequestIn(BaseModel):

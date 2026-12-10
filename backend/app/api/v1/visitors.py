@@ -2,7 +2,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, status
+from fastapi import APIRouter, Depends, File, Form, HTTPException, Query, UploadFile, status
 from fastapi.responses import FileResponse
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,6 +13,7 @@ from app.models.enums import Role, VisitorStatus
 from app.models.identity import PropertyResident
 from app.schemas.pagination import Page, Pagination, pagination_params
 from app.schemas.visitor import (
+    FlatLookupOut,
     GuardVisitorOut,
     VisitorLogOut,
     VisitorOut,
@@ -206,12 +207,28 @@ async def get_visitor_log_photo(
     return FileResponse(path)
 
 
+@router.get("/flat-lookup", response_model=FlatLookupOut)
+async def guard_flat_lookup(
+    house_number: Annotated[str, Query(max_length=50)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
+) -> FlatLookupOut:
+    """User-requested: live check while the Guard types a flat number for
+    a walk-in visitor — surfaces only a yes/no warning (Section 21 data
+    boundary: no resident name/mobile/other PII) when that flat's
+    Resident has opted into "only pre-approved visitors". Doesn't block
+    anything — the Guard still proceeds to /walk-in as normal either way,
+    which still waits on the same Allow/Deny push it always has."""
+    prop, warning = await visitor_service.lookup_flat_for_guard(db, current.society_id, house_number)
+    return FlatLookupOut(property_id=prop.id, house_number=prop.house_number, requires_pre_approval_warning=warning)
+
+
 @router.post("/walk-in", response_model=WalkInRequestOut)
 async def guard_create_walk_in(
     db: Annotated[AsyncSession, Depends(get_db)],
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
-    house_number: Annotated[str, Form()],
-    visitor_name: Annotated[str, Form()],
+    house_number: Annotated[str, Form(max_length=50)],
+    visitor_name: Annotated[str, Form(max_length=150)],
     photo: Annotated[UploadFile | None, File()] = None,
     latitude: Annotated[float | None, Form()] = None,
     longitude: Annotated[float | None, Form()] = None,

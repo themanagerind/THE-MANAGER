@@ -9,7 +9,7 @@ admin_change_service's Platform Owner path for a new Admin)."""
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, field_validator
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import Role, UserStatus
 
@@ -17,9 +17,9 @@ STAFF_ROLES = (Role.MANAGER, Role.SECURITY_GUARD)
 
 
 class StaffCreateIn(BaseModel):
-    full_name: str
-    mobile: str
-    email: str | None = None
+    full_name: str = Field(max_length=150)
+    mobile: str = Field(max_length=15)
+    email: str | None = Field(default=None, max_length=255)
     role: Role
 
     @field_validator("role")

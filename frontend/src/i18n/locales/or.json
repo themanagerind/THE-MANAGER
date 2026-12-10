@@ -24,6 +24,8 @@
   "common": {
     "myProfile": "ମୋର ପ୍ରୋଫାଇଲ୍",
     "logOut": "ଲଗ୍ ଆଉଟ୍",
+    "logOutAllDevices": "ସମସ୍ତ ଡିଭାଇସରୁ ଲଗ୍ ଆଉଟ୍ କରନ୍ତୁ",
+    "logOutAllDevicesConfirm": "ଆପଣ ବର୍ତ୍ତମାନ ଲଗ୍ ଇନ୍ ଥିବା ସମସ୍ତ ଡିଭାଇସରୁ ଲଗ୍ ଆଉଟ୍ କରିବେ କି?",
     "accountMenu": "ଖାତା ମେନୁ",
     "language": "ଭାଷା"
   },

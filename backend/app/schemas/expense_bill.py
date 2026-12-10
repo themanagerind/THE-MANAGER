@@ -2,20 +2,22 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import Decision, ExpenseBillStatus
 
 
 class ExpenseBillCreateIn(BaseModel):
-    title: str
+    # max_length matches the ExpenseBill model's VARCHAR columns — see
+    # ComplaintCreateIn's comment for why this matters.
+    title: str = Field(max_length=200)
     description: str | None = None
     amount: float
-    category: str | None = None
+    category: str | None = Field(default=None, max_length=100)
     # Mandatory — a storage key from POST /uploads/expense-bill-image, not
     # a fetchable URL. Every new bill must carry a photo of the physical
     # bill/receipt (user-requested, reverses the old "never required" rule).
-    bill_image_key: str
+    bill_image_key: str = Field(max_length=300)
 
 
 class ExpenseBillOut(BaseModel):

@@ -1,7 +1,8 @@
 """Shared Redis client — used by OTP service, refresh-token store, rate limits."""
+import fnmatch
 import logging
 import time
-from typing import Any
+from typing import Any, AsyncIterator
 import redis.asyncio as redis
 from redis.exceptions import ConnectionError as RedisConnectionError, TimeoutError as RedisTimeoutError
 
@@ -94,6 +95,14 @@ class InMemoryRedis:
         self._expiries.clear()
         return True
 
+    async def scan_iter(self, match: str | None = None) -> AsyncIterator[str]:
+        for key in list(self._data.keys()):
+            self._purge_expired(key)
+            if key not in self._data:
+                continue
+            if match is None or fnmatch.fnmatch(key, match):
+                yield key
+
 
 class ResilientRedisProxy:
     """
@@ -160,6 +169,24 @@ class ResilientRedisProxy:
 
     async def flushdb(self, *args, **kwargs):
         return await self._execute("flushdb", *args, **kwargs)
+
+    async def scan_iter(self, match: str | None = None) -> AsyncIterator[str]:
+        """Not a simple awaitable (unlike every other method above) —
+        scan_iter returns an async generator, so it needs its own
+        resilience wrapper rather than _execute's generic await."""
+        if self._in_memory is not None:
+            async for key in self._in_memory.scan_iter(match=match):
+                yield key
+            return
+        try:
+            async for key in self._real_client.scan_iter(match=match):
+                yield key
+        except (RedisConnectionError, RedisTimeoutError, OSError):
+            if not self._is_dev:
+                raise
+            fallback = self._get_fallback()
+            async for key in fallback.scan_iter(match=match):
+                yield key
 
 
 _redis: Any = None

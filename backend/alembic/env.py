@@ -34,6 +34,14 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
         compare_type=True,
+        # Each migration file gets its own transaction rather than the whole
+        # `alembic upgrade` run sharing one — without this, two migrations
+        # applied together (e.g. 0033 adding a Postgres enum value, 0034
+        # using it in an index's WHERE clause) hit "unsafe use of new value"
+        # even though each is fine on its own, since Postgres refuses to use
+        # a brand-new enum value anywhere in the same transaction that added
+        # it (not just the same migration/file).
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()
@@ -45,6 +53,7 @@ def do_run_migrations(connection) -> None:
         target_metadata=target_metadata,
         compare_type=True,
         compare_server_default=True,
+        transaction_per_migration=True,
     )
     with context.begin_transaction():
         context.run_migrations()

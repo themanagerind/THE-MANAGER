@@ -86,10 +86,46 @@ class MaintenanceDueByLocationOut(BaseModel):
     total_amount: float
 
 
+class RazorpayStatusOut(BaseModel):
+    """Lets the frontend hide the "Online" payment option entirely rather
+    than offer it and fail — Razorpay is optional, including in
+    production (a society can launch on Manual UPI/Cash alone)."""
+
+    available: bool
+
+
+class RazorpayOrderIn(BaseModel):
+    maintenance_due_id: uuid.UUID
+
+
+class RazorpayOrderOut(BaseModel):
+    """Everything the frontend needs to open Razorpay Checkout —
+    razorpay_key_id is the gateway's public key (safe to expose; the
+    secret never leaves the backend)."""
+
+    razorpay_order_id: str
+    amount: float
+    currency: str
+    razorpay_key_id: str | None
+    maintenance_due_id: uuid.UUID
+
+
+class RazorpayVerifyIn(BaseModel):
+    """What Razorpay Checkout's own success handler hands back to the
+    frontend after a payment completes — passed through to the backend
+    as-is so it can verify the signature itself (never trust the
+    checkout's "success" callback alone)."""
+
+    maintenance_due_id: uuid.UUID
+    razorpay_order_id: str
+    razorpay_payment_id: str
+    razorpay_signature: str
+
+
 class SubmitPaymentIn(BaseModel):
     maintenance_due_id: uuid.UUID
     payment_method: PaymentMethod
-    reference_number: str | None = None
+    reference_number: str | None = Field(default=None, max_length=150)  # matches Payment.reference_number's VARCHAR(150)
     idempotency_key: uuid.UUID
     # for MANUAL_UPI/MANUAL_CASH — at least one proof required (Section 14.2/14.3)
     proof_type: ProofType | None = None

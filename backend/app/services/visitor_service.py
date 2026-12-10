@@ -293,6 +293,36 @@ def walk_in_response_token(request_id: uuid.UUID, resident_id: uuid.UUID) -> str
     return hmac.new(settings.jwt_secret_key.encode(), message, hashlib.sha256).hexdigest()
 
 
+async def lookup_flat_for_guard(
+    db: AsyncSession, society_id: uuid.UUID, house_number: str
+) -> tuple[Property, bool]:
+    """Guard-side live check while typing a flat number during walk-in
+    entry — User-requested: a Resident can opt in (from their Profile
+    page) to "only let in visitors I've pre-approved"; this surfaces that
+    as a warning so the Guard knows to confirm carefully before letting a
+    non-pre-approved visitor in. Doesn't change the walk-in flow itself —
+    every active Resident on the flat still gets the same Allow/Deny push
+    either way (create_walk_in_request, unchanged)."""
+    prop = (
+        await db.execute(
+            select(Property).where(Property.society_id == society_id, Property.house_number == house_number)
+        )
+    ).scalar_one_or_none()
+    if prop is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No flat with that house number in this society")
+
+    warning = (
+        await db.execute(
+            select(PropertyResident.id).where(
+                PropertyResident.property_id == prop.id,
+                PropertyResident.is_active.is_(True),
+                PropertyResident.requires_pre_approved_visitors_only.is_(True),
+            ).limit(1)
+        )
+    ).scalar_one_or_none() is not None
+    return prop, warning
+
+
 async def create_walk_in_request(
     db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str,
     photo_key: str | None = None, latitude: float | None = None, longitude: float | None = None,

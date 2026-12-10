@@ -2,7 +2,7 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel, model_validator
+from pydantic import BaseModel, Field, model_validator
 
 from app.models.enums import ProposalScope, ProposalStatus, Vote
 
@@ -10,7 +10,7 @@ from app.models.enums import ProposalScope, ProposalStatus, Vote
 class ProposalCreateIn(BaseModel):
     scope_type: ProposalScope
     scope_location_id: uuid.UUID | None = None
-    title: str
+    title: str = Field(max_length=200)  # matches Proposal.title's VARCHAR(200)
     description: str
 
     @model_validator(mode="after")

@@ -165,6 +165,17 @@ class Payment(Base, UUIDPKMixin, TimestampMixin):
             unique=True,
             postgresql_where="status = 'PENDING_APPROVAL'",
         ),
+        # The real guarantee behind razorpay_flow.verify_razorpay_payment's
+        # idempotent-replay pre-check (two concurrent /verify calls for the
+        # same Razorpay payment can't both insert a row and double-credit
+        # the wallet/ledger) — reference_number is Razorpay's own payment
+        # id for this payment method, unique to begin with.
+        Index(
+            "ux_payments_razorpay_reference",
+            "reference_number",
+            unique=True,
+            postgresql_where="payment_method = 'RAZORPAY'",
+        ),
         ForeignKeyConstraint(
             ["society_id", "property_id"],
             ["properties.society_id", "properties.id"],

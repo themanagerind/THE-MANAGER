@@ -3,17 +3,19 @@ import uuid
 from datetime import date, datetime
 from typing import Literal
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 
 
 class VisitorPreApproveIn(BaseModel):
     property_id: uuid.UUID
-    visitor_name: str
-    visitor_mobile: str | None = None
+    # max_length matches the Visitor model's columns — see
+    # ComplaintCreateIn's comment for why this matters.
+    visitor_name: str = Field(max_length=150)
+    visitor_mobile: str | None = Field(default=None, max_length=15)
     visit_date: date
-    purpose: str | None = None
+    purpose: str | None = Field(default=None, max_length=255)
     # ONE_TIME (default): the usual single-visit flow. ALL_TIME
     # (user-requested): for a recurring visitor (domestic help, driver) —
     # approved once, Guard can mark entry/exit repeatedly after this.
@@ -64,6 +66,16 @@ class WalkInRequestOut(BaseModel):
     status: WalkInRequestStatus
     created_at: datetime
     has_photo: bool = False
+
+
+class FlatLookupOut(BaseModel):
+    """Guard-side live check while typing a flat number during walk-in
+    entry (Section 21 data boundary: no resident name/mobile/other PII,
+    just a yes/no warning) — see visitor_service.lookup_flat_for_guard."""
+
+    property_id: uuid.UUID
+    house_number: str
+    requires_pre_approval_warning: bool
 
 
 class WalkInRespondIn(BaseModel):

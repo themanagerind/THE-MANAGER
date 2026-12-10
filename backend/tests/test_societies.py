@@ -121,6 +121,33 @@ async def test_society_creation_requires_address_fields(client: AsyncClient, db_
     assert resp.status_code == 422
 
 
+async def test_oversized_society_fields_rejected_cleanly_not_a_raw_db_error(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Audit finding: name/city/state/pincode had no max_length, so a
+    value past the Society model's VARCHAR limits used to pass Pydantic
+    validation and crash at the DB insert with a raw 500 instead of a
+    clean 422."""
+    owner = await _seed_platform_owner(db_session, "9700000042")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        "/api/v1/societies", json=_create_society_body("A" * 201), headers=headers
+    )
+    assert resp.status_code == 422
+
+    resp = await client.post(
+        "/api/v1/societies", json=_create_society_body("Fine Name", pincode="1" * 11), headers=headers
+    )
+    assert resp.status_code == 422
+
+    # App still healthy — a normal, in-bounds request right after still works.
+    resp = await client.post(
+        "/api/v1/societies", json=_create_society_body("Still Fine Society"), headers=headers
+    )
+    assert resp.status_code == 200
+
+
 async def test_society_code_is_auto_generated_and_unique_even_for_identical_names(
     client: AsyncClient, db_session: AsyncSession
 ):

@@ -74,6 +74,14 @@ export interface WalkInRequestOut {
   has_photo: boolean;
 }
 
+/** Guard-side live check while typing a flat number — Section 21 data
+ * boundary: no resident name/mobile/other PII, just a yes/no warning. */
+export interface FlatLookupOut {
+  property_id: string;
+  house_number: string;
+  requires_pre_approval_warning: boolean;
+}
+
 /** Best-effort — resolves with undefined (never rejects) if geolocation
  * is unsupported, denied, or too slow; callers simply omit the fields. */
 function getCurrentCoords(timeoutMs = 4000): Promise<{ latitude: number; longitude: number } | undefined> {
@@ -157,6 +165,14 @@ export const visitorsApi = {
   },
   /** Guard's gate dashboard polls this — no push to the Guard side. */
   pollWalkIn: (requestId: string) => apiClient.get<WalkInRequestOut>(`/visitors/walk-in/${requestId}`),
+  /** User-requested: live check while the Guard types a flat number for
+   * a walk-in — surfaces a warning if that flat's Resident has opted
+   * into "only pre-approved visitors". Doesn't block anything; the
+   * Guard still proceeds to createWalkIn as normal either way. Rejects
+   * (404) for a house number that doesn't exist in this society — caller
+   * should treat that as "no warning", not surface it as an error. */
+  flatLookup: (houseNumber: string) =>
+    apiClient.get<FlatLookupOut>("/visitors/flat-lookup", { params: { house_number: houseNumber } }),
   walkInPhotoUrl: (requestId: string) => `/visitors/walk-in/${requestId}/photo`,
   /** Logged-in fallback — used by the in-app notification list if the
    * Resident never saw (or already dismissed) the push. */

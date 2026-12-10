@@ -21,6 +21,7 @@ export interface PropertyResidentOut {
   end_date: string | null;
   owner_contact_name: string | null;
   owner_contact_mobile: string | null;
+  requires_pre_approved_visitors_only: boolean;
 }
 
 export interface SubAdminScopeOut {
@@ -112,6 +113,14 @@ export const residentsApi = {
   updateOwnerContact: (linkId: string, ownerContactName?: string | null, ownerContactMobile?: string | null) =>
     apiClient.patch<PropertyResidentOut>(`/residents/property-links/${linkId}/owner-contact`, {
       owner_contact_name: ownerContactName, owner_contact_mobile: ownerContactMobile,
+    }),
+  /** Resident-only, on their own active link (Owner or Tenant alike) —
+   * "only let in visitors I've pre-approved". Shows a warning to the
+   * Guard at flat-lookup time (visitorsApi.flatLookup); doesn't change
+   * the walk-in Allow/Deny flow itself. */
+  updateVisitorPreference: (linkId: string, requiresPreApprovedVisitorsOnly: boolean) =>
+    apiClient.patch<PropertyResidentOut>(`/residents/property-links/${linkId}/visitor-preference`, {
+      requires_pre_approved_visitors_only: requiresPreApprovedVisitorsOnly,
     }),
   /** Resident-only — from their own Profile page, requesting to link
    * themselves to an additional property. Unlike linkSelf/signup, this

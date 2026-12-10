@@ -2,11 +2,11 @@
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class NoticeCreateIn(BaseModel):
-    title: str
+    title: str = Field(max_length=200)  # matches Notice.title's VARCHAR(200)
     content: str
 
 
