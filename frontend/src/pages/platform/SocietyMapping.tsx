@@ -682,6 +682,7 @@ function AddFloorToHouse({
   const [houseNumberDraft, setHouseNumberDraft] = useState("");
   const [floorsAboveGround, setFloorsAboveGround] = useState("0");
   const [error, setError] = useState<string | null>(null);
+  const [deleteRequested, setDeleteRequested] = useState<string | null>(null);
 
   const housesInRow = properties
     .filter((p) => p.location_id === rowId)
@@ -710,20 +711,26 @@ function AddFloorToHouse({
     onError: (e) => setError(apiErrorMessage(e, "Couldn't save — that number may already be in use.")),
   });
 
+  // User-requested: unlike every other delete in this tool, a Bungalow
+  // house/floor here isn't removed immediately — it needs the society's
+  // Admin to sign off, plus its Sub-admin too if one is scoped to this
+  // Row, before the real delete happens (property_delete_service).
   const remove = useMutation({
-    mutationFn: () => societiesApi.deleteProperty(societyId, selectedHouse!.id),
+    mutationFn: () => societiesApi.requestPropertyDeletion(societyId, selectedHouse!.id),
     onSuccess: () => {
+      setDeleteRequested(selectedHouse?.house_number ?? null);
       setHouseId("");
       setEditing(false);
       setError(null);
       onChanged();
     },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't delete — it may already be linked to a Resident.")),
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't request deletion.")),
   });
 
   function handleDelete() {
     if (!selectedHouse) return;
-    if (window.confirm(`Delete "${selectedHouse.house_number}"? This can't be undone.`)) {
+    if (window.confirm(`Request deletion of "${selectedHouse.house_number}"? It won't be removed until the Admin (and Sub-admin, if one covers this Row) approves.`)) {
+      setDeleteRequested(null);
       remove.mutate();
     }
   }
@@ -744,6 +751,7 @@ function AddFloorToHouse({
     setFloorSuffix("");
     setEditing(false);
     setError(null);
+    setDeleteRequested(null);
   }
   function handleHouseChange(id: string, house: PropertyOut | undefined) {
     setHouseId(id);
@@ -751,6 +759,7 @@ function AddFloorToHouse({
     setEditing(false);
     setFloorsAboveGround(house ? String(house.floors_above_ground) : "0");
     setError(null);
+    setDeleteRequested(null);
   }
 
   return (
@@ -864,6 +873,12 @@ function AddFloorToHouse({
         </div>
       )}
 
+      {deleteRequested && (
+        <p className="text-xs text-navy-muted">
+          Delete requested for &quot;{deleteRequested}&quot; — waiting on the Admin (and Sub-admin, if one covers
+          this Row) to approve before it's actually removed.
+        </p>
+      )}
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );

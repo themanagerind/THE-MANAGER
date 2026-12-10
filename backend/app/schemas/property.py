@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.enums import HouseType, LocationType, PropertyStatus
+from app.models.enums import HouseType, LocationType, PropertyStatus, RoleRequestStatus
 
 
 class SocietyLocationCreateIn(BaseModel):
@@ -185,3 +185,32 @@ class PropertyFloorsUpdateIn(BaseModel):
     ground floor — 0 means ground floor only."""
 
     floors_above_ground: int = Field(ge=0, le=_MAX_FLOORS_ABOVE_GROUND)
+
+
+class PropertyDeleteRequestOut(BaseModel):
+    """A Platform Owner's pending/decided request to delete a Bungalow
+    house/floor-property — see PropertyDeleteRequest's own docstring for
+    why this needs sign-off at all."""
+
+    id: uuid.UUID
+    society_id: uuid.UUID
+    property_id: uuid.UUID
+    location_id: uuid.UUID
+    house_number: str
+    requested_by: uuid.UUID
+    requested_at: datetime
+    status: RoleRequestStatus
+    admin_approved: bool | None
+    admin_decided_at: datetime | None
+    admin_decision_reason: str | None
+    sub_admin_approval_required: bool
+    sub_admin_approved: bool | None
+    sub_admin_decided_at: datetime | None
+    sub_admin_decision_reason: str | None
+
+    model_config = {"from_attributes": True}
+
+
+class PropertyDeleteDecisionIn(BaseModel):
+    approve: bool
+    decision_reason: str | None = None
