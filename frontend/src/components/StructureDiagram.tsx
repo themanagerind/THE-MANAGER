@@ -283,62 +283,90 @@ export function WingPreview({
     return top;
   });
 
+  const ROOF_H = 6;
+  const PAD = 4; // room for the drop shadow so it doesn't clip against the viewBox edge
+  const svgW = width + PAD * 2;
+  const svgH = height + ROOF_H + PAD * 2;
+
   return (
     <div className="flex flex-col items-center">
-      <div className="text-sm font-bold text-navy mb-1">{wing.name}</div>
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-        <rect x={0} y={0} width={width} height={height} fill="#FFFFFF" stroke="#0A1F44" strokeWidth={1.5} />
-        {sortedFloors.map((floorNumber, i) => {
-          const floorTop = floorTops[i];
-          const floorH = floorHeights[i];
-          const flats = flatsPerFloor[i];
-          const highlighted = highlightFloor === floorNumber;
-          const n = flats.length;
-          const gridW = Math.min(Math.max(n, 1), cols) * winW + (Math.min(Math.max(n, 1), cols) - 1) * GAP_X;
-          const startX = (width - gridW) / 2;
-          const gridTop = floorTop + LABEL_H;
-          return (
-            <g key={floorNumber}>
-              {i > 0 && <line x1={0} y1={floorTop} x2={width} y2={floorTop} stroke="#E3E6EB" strokeWidth={1} />}
-              {highlighted && (
+      <div className="text-sm font-bold tracking-wide text-navy mb-1.5">{wing.name}</div>
+      <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`}>
+        <defs>
+          <filter id={`bldg-shadow-${wing.id}`} x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5" floodColor="#0A1F44" floodOpacity="0.18" />
+          </filter>
+        </defs>
+        <g transform={`translate(${PAD}, ${PAD})`} filter={`url(#bldg-shadow-${wing.id})`}>
+          {/* A short navy "roof" cap so this reads as a building elevation, not a plain box */}
+          <path d={`M -1 ${ROOF_H} L ${width / 2} -1 L ${width + 1} ${ROOF_H} Z`} fill="#0A1F44" />
+          <rect x={0} y={ROOF_H} width={width} height={height} rx={8} fill="#FFFFFF" stroke="#0A1F44" strokeWidth={1.5} />
+          {sortedFloors.map((floorNumber, i) => {
+            const floorTop = ROOF_H + floorTops[i];
+            const floorH = floorHeights[i];
+            const flats = flatsPerFloor[i];
+            const highlighted = highlightFloor === floorNumber;
+            const n = flats.length;
+            const gridW = Math.min(Math.max(n, 1), cols) * winW + (Math.min(Math.max(n, 1), cols) - 1) * GAP_X;
+            const startX = (width - gridW) / 2;
+            const gridTop = floorTop + LABEL_H;
+            const zebra = i % 2 === 1;
+            const labelW = Math.max(46, String(floorNumber).length * 7 + 44);
+            return (
+              <g key={floorNumber}>
+                {zebra && !highlighted && (
+                  <rect x={0.75} y={floorTop} width={width - 1.5} height={floorH} fill="#F6F8FA" />
+                )}
+                {i > 0 && <line x1={0} y1={floorTop} x2={width} y2={floorTop} stroke="#E3E6EB" strokeWidth={1} />}
+                {highlighted && (
+                  <rect
+                    x={1} y={floorTop + 1} width={width - 2} height={floorH - 2}
+                    fill="#FBF3E4" stroke="#B8873A" strokeWidth={1.5}
+                  />
+                )}
                 <rect
-                  x={1} y={floorTop + 1} width={width - 2} height={floorH - 2}
-                  fill="#FBF3E4" stroke="#B8873A" strokeWidth={1.5}
+                  x={(width - labelW) / 2} y={floorTop + 4} width={labelW} height={14} rx={7}
+                  fill={highlighted ? "#B8873A" : "#E7ECF4"}
                 />
-              )}
-              <text x={width / 2} y={floorTop + 13} textAnchor="middle" fontSize={10} fontWeight={700} fill="#3A4E6E">
-                Floor {floorNumber}
-              </text>
-              {n === 0 ? (
-                <text x={width / 2} y={gridTop + WIN_H / 2 + 4} textAnchor="middle" fontSize={10} fill="#9AA5B1">
-                  no flats yet
+                <text
+                  x={width / 2} y={floorTop + 14} textAnchor="middle" fontSize={9.5} fontWeight={700}
+                  letterSpacing={0.3}
+                  fill={highlighted ? "#FFFFFF" : "#3A4E6E"}
+                >
+                  FLOOR {floorNumber}
                 </text>
-              ) : (
-                flats.map((p, j) => {
-                  const col = j % cols;
-                  const row = Math.floor(j / cols);
-                  const wx = startX + col * (winW + GAP_X);
-                  const wy = gridTop + row * (WIN_H + GAP_Y);
-                  const occ = p.is_occupied;
-                  return (
-                    <g key={p.id}>
-                      <rect
-                        x={wx} y={wy} width={winW} height={WIN_H} rx={2}
-                        fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
-                      />
-                      <text
-                        x={wx + winW / 2} y={wy + WIN_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700}
-                        fill={occ ? OCC_TEXT : VAC_TEXT}
-                      >
-                        {p.house_number}
-                      </text>
-                    </g>
-                  );
-                })
-              )}
-            </g>
-          );
-        })}
+                {n === 0 ? (
+                  <rect
+                    x={(width - winW) / 2} y={gridTop} width={winW} height={WIN_H} rx={3}
+                    fill="none" stroke="#C7CDD6" strokeWidth={1} strokeDasharray="3 2"
+                  />
+                ) : (
+                  flats.map((p, j) => {
+                    const col = j % cols;
+                    const row = Math.floor(j / cols);
+                    const wx = startX + col * (winW + GAP_X);
+                    const wy = gridTop + row * (WIN_H + GAP_Y);
+                    const occ = p.is_occupied;
+                    return (
+                      <g key={p.id}>
+                        <rect
+                          x={wx} y={wy} width={winW} height={WIN_H} rx={3}
+                          fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
+                        />
+                        <text
+                          x={wx + winW / 2} y={wy + WIN_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700}
+                          fill={occ ? OCC_TEXT : VAC_TEXT}
+                        >
+                          {p.house_number}
+                        </text>
+                      </g>
+                    );
+                  })
+                )}
+              </g>
+            );
+          })}
+        </g>
       </svg>
     </div>
   );
@@ -389,47 +417,57 @@ export function RowCard({
   const height = rows * HOUSE_H + (rows - 1) * GAP_Y;
   const extraFloorCount = properties.length - houses.length;
 
+  const PAD = 4; // room for the drop shadow so it doesn't clip against the viewBox edge
+
   return (
     <div className="flex flex-col items-center">
-      <div className="text-sm font-bold text-navy mb-1">{row.name}</div>
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-        {houses.map(({ base, floors }, i) => {
-          const col = i % cols;
-          const rowIdx = Math.floor(i / cols);
-          const x = col * (houseW + GAP_X);
-          const y = rowIdx * (HOUSE_H + GAP_Y);
-          const occ = base.is_occupied;
-          const floorLabel =
-            floors.length > 0
-              ? ` — plus ${floors.length} separately-occupied floor${floors.length !== 1 ? "s" : ""}: ${floors
-                  .map((f) => f.house_number)
-                  .join(", ")}`
-              : "";
-          return (
-            <g
-              key={base.id}
-              style={{ cursor: onSelectUnit ? "pointer" : "default" }}
-              onClick={() => onSelectUnit?.(row.id, null)}
-            >
-              <title>{`${base.house_number} — ${occ ? "occupied" : "vacant"}${floorLabel}`}</title>
-              <rect
-                x={x} y={y} width={houseW} height={HOUSE_H} rx={4}
-                fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
-              />
-              <text x={x + houseW / 2} y={y + HOUSE_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill={occ ? OCC_TEXT : VAC_TEXT}>
-                {base.house_number}
-              </text>
-              {floors.length > 0 && (
-                <g>
-                  <circle cx={x + houseW - 7} cy={y + 7} r={7} fill={OCC_STROKE} />
-                  <text x={x + houseW - 7} y={y + 10} textAnchor="middle" fontSize={9} fontWeight={700} fill="#FFFFFF">
-                    +{floors.length}
-                  </text>
-                </g>
-              )}
-            </g>
-          );
-        })}
+      <div className="text-sm font-bold tracking-wide text-navy mb-1.5">{row.name}</div>
+      <svg width={width + PAD * 2} height={height + PAD * 2} viewBox={`0 0 ${width + PAD * 2} ${height + PAD * 2}`}>
+        <defs>
+          <filter id={`house-shadow-${row.id}`} x="-40%" y="-40%" width="180%" height="180%">
+            <feDropShadow dx="0" dy="1.5" stdDeviation="1.5" floodColor="#0A1F44" floodOpacity="0.16" />
+          </filter>
+        </defs>
+        <g transform={`translate(${PAD}, ${PAD})`}>
+          {houses.map(({ base, floors }, i) => {
+            const col = i % cols;
+            const rowIdx = Math.floor(i / cols);
+            const x = col * (houseW + GAP_X);
+            const y = rowIdx * (HOUSE_H + GAP_Y);
+            const occ = base.is_occupied;
+            const floorLabel =
+              floors.length > 0
+                ? ` — plus ${floors.length} separately-occupied floor${floors.length !== 1 ? "s" : ""}: ${floors
+                    .map((f) => f.house_number)
+                    .join(", ")}`
+                : "";
+            return (
+              <g
+                key={base.id}
+                style={{ cursor: onSelectUnit ? "pointer" : "default" }}
+                onClick={() => onSelectUnit?.(row.id, null)}
+                filter={`url(#house-shadow-${row.id})`}
+              >
+                <title>{`${base.house_number} — ${occ ? "occupied" : "vacant"}${floorLabel}`}</title>
+                <rect
+                  x={x} y={y} width={houseW} height={HOUSE_H} rx={6}
+                  fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
+                />
+                <text x={x + houseW / 2} y={y + HOUSE_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill={occ ? OCC_TEXT : VAC_TEXT}>
+                  {base.house_number}
+                </text>
+                {floors.length > 0 && (
+                  <g>
+                    <circle cx={x + houseW - 7} cy={y + 7} r={7} fill="#0A1F44" stroke="#FFFFFF" strokeWidth={1.3} />
+                    <text x={x + houseW - 7} y={y + 10} textAnchor="middle" fontSize={9} fontWeight={700} fill="#FFFFFF">
+                      +{floors.length}
+                    </text>
+                  </g>
+                )}
+              </g>
+            );
+          })}
+        </g>
       </svg>
       <div className="text-xs text-navy-muted mt-1">
         {houses.length} house{houses.length !== 1 ? "s" : ""}
