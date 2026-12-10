@@ -182,7 +182,13 @@ function LocationsStep({
 }: { societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[] }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
-  const [locationType, setLocationType] = useState<LocationType>("WING");
+  // Default to whatever type this society already uses (a Bungalow society's
+  // Rows list has nothing but ROW entries) instead of always starting on
+  // WING — a Platform Owner adding the 6th Row to an all-Row society
+  // shouldn't have to flip this toggle every single time.
+  const [locationType, setLocationType] = useState<LocationType>(() =>
+    locations.length > 0 && locations.every((l) => l.location_type === "ROW") ? "ROW" : "WING"
+  );
   const [error, setError] = useState<string | null>(null);
 
   const addLocation = useMutation({
