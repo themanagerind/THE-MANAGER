@@ -188,56 +188,78 @@ function BuildingCard({
     return top;
   });
 
+  const ROOF_H = 6;
+  const PAD = 4; // room for the drop shadow so it doesn't clip against the viewBox edge
+  const svgW = width + PAD * 2;
+  const svgH = height + ROOF_H + PAD * 2;
+
   return (
     <div className="flex flex-col items-center">
-      <div className="text-sm font-bold text-navy mb-1">{wing.name}</div>
-      <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-        <rect x={FLOOR_LABEL_W} y={0} width={gridWidth} height={height} fill="#FFFFFF" stroke="#0A1F44" strokeWidth={1.5} />
-        {floors.map((floor, i) => {
-          const floorTop = floorTops[i];
-          const floorH = floorHeights[i];
-          const n = floor.flats.length;
-          const gridW = Math.min(n, cols) * winW + (Math.min(n, cols) - 1) * GAP_X;
-          const startX = FLOOR_LABEL_W + (gridWidth - gridW) / 2;
-          const gridTop = floorTop + (floorH - floorLayouts[i].rows * WIN_H - (floorLayouts[i].rows - 1) * GAP_Y) / 2;
-          return (
-            <g key={floor.floorNumber}>
-              {i > 0 && <line x1={FLOOR_LABEL_W} y1={floorTop} x2={width} y2={floorTop} stroke="#E3E6EB" strokeWidth={1} />}
-              <text
-                x={FLOOR_LABEL_W / 2} y={floorTop + floorH / 2 + 5} textAnchor="middle" fontSize={14} fontWeight={700}
-                fill="#0A1F44"
-              >
-                {floor.floorNumber}
-              </text>
-              {floor.flats.map((p, j) => {
-                const col = j % cols;
-                const row = Math.floor(j / cols);
-                const wx = startX + col * (winW + GAP_X);
-                const wy = gridTop + row * (WIN_H + GAP_Y);
-                const occ = p.is_occupied;
-                return (
-                  <g
-                    key={p.id}
-                    style={{ cursor: onSelectUnit ? "pointer" : "default" }}
-                    onClick={() => onSelectUnit?.(wing.id, floor.floorNumber)}
-                  >
-                    <title>{`${p.house_number} — ${occ ? "occupied" : "vacant"}`}</title>
-                    <rect
-                      x={wx} y={wy} width={winW} height={WIN_H} rx={2}
-                      fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
-                    />
-                    <text
-                      x={wx + winW / 2} y={wy + WIN_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700}
-                      fill={occ ? OCC_TEXT : VAC_TEXT}
+      <div className="text-sm font-bold tracking-wide text-navy mb-1.5">{wing.name}</div>
+      <svg width={svgW} height={svgH} viewBox={`0 0 ${svgW} ${svgH}`}>
+        <defs>
+          <filter id={`bldgcard-shadow-${wing.id}`} x="-20%" y="-20%" width="140%" height="140%">
+            <feDropShadow dx="0" dy="2" stdDeviation="2.5" floodColor="#0A1F44" floodOpacity="0.18" />
+          </filter>
+        </defs>
+        <g transform={`translate(${PAD}, ${PAD})`} filter={`url(#bldgcard-shadow-${wing.id})`}>
+          <path
+            d={`M ${FLOOR_LABEL_W - 1} ${ROOF_H} L ${FLOOR_LABEL_W + gridWidth / 2} -1 L ${width + 1} ${ROOF_H} Z`}
+            fill="#0A1F44"
+          />
+          <rect
+            x={FLOOR_LABEL_W} y={ROOF_H} width={gridWidth} height={height} rx={8}
+            fill="#FFFFFF" stroke="#0A1F44" strokeWidth={1.5}
+          />
+          {floors.map((floor, i) => {
+            const floorTop = ROOF_H + floorTops[i];
+            const floorH = floorHeights[i];
+            const n = floor.flats.length;
+            const gridW = Math.min(n, cols) * winW + (Math.min(n, cols) - 1) * GAP_X;
+            const startX = FLOOR_LABEL_W + (gridWidth - gridW) / 2;
+            const gridTop = floorTop + (floorH - floorLayouts[i].rows * WIN_H - (floorLayouts[i].rows - 1) * GAP_Y) / 2;
+            const zebra = i % 2 === 1;
+            return (
+              <g key={floor.floorNumber}>
+                {zebra && <rect x={FLOOR_LABEL_W + 0.75} y={floorTop} width={gridWidth - 1.5} height={floorH} fill="#F6F8FA" />}
+                {i > 0 && <line x1={FLOOR_LABEL_W} y1={floorTop} x2={width} y2={floorTop} stroke="#E3E6EB" strokeWidth={1} />}
+                <circle cx={FLOOR_LABEL_W / 2} cy={floorTop + floorH / 2} r={10} fill="#E7ECF4" />
+                <text
+                  x={FLOOR_LABEL_W / 2} y={floorTop + floorH / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700}
+                  fill="#0A1F44"
+                >
+                  {floor.floorNumber}
+                </text>
+                {floor.flats.map((p, j) => {
+                  const col = j % cols;
+                  const row = Math.floor(j / cols);
+                  const wx = startX + col * (winW + GAP_X);
+                  const wy = gridTop + row * (WIN_H + GAP_Y);
+                  const occ = p.is_occupied;
+                  return (
+                    <g
+                      key={p.id}
+                      style={{ cursor: onSelectUnit ? "pointer" : "default" }}
+                      onClick={() => onSelectUnit?.(wing.id, floor.floorNumber)}
                     >
-                      {p.house_number}
-                    </text>
-                  </g>
-                );
-              })}
-            </g>
-          );
-        })}
+                      <title>{`${p.house_number} — ${occ ? "occupied" : "vacant"}`}</title>
+                      <rect
+                        x={wx} y={wy} width={winW} height={WIN_H} rx={3}
+                        fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
+                      />
+                      <text
+                        x={wx + winW / 2} y={wy + WIN_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700}
+                        fill={occ ? OCC_TEXT : VAC_TEXT}
+                      >
+                        {p.house_number}
+                      </text>
+                    </g>
+                  );
+                })}
+              </g>
+            );
+          })}
+        </g>
       </svg>
       <div className="text-xs text-navy-muted mt-1">
         {floors.length} floor{floors.length !== 1 ? "s" : ""} mapped &middot; {properties.length} flat{properties.length !== 1 ? "s" : ""}
