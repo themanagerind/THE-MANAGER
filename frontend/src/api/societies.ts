@@ -76,6 +76,7 @@ export interface SocietyReportOut {
   status: SocietyStatus;
   city: string | null;
   state: string | null;
+  structure_type: HouseType;
   total_flats: number;
   total_houses: number;
   total_properties: number;

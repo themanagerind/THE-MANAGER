@@ -110,6 +110,7 @@ export function PlatformSocieties() {
               { header: "Name", render: (s) => <span className="font-medium">{s.name}</span> },
               { header: "Code", render: (s) => s.code },
               { header: "City", render: (s) => s.city ?? "—" },
+              { header: "Structure", render: (s) => (s.structure_type === "BUNGALOW" ? "Bungalow" : "Flats") },
               { header: "Status", render: (s) => <Badge status={s.status}>{s.status}</Badge> },
               {
                 header: "Admin mapping",

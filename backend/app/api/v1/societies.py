@@ -139,6 +139,7 @@ async def list_reports(
             status=r["society"].status,
             city=r["society"].city,
             state=r["society"].state,
+            structure_type=r["society"].structure_type,
             total_flats=r["total_flats"],
             total_houses=r["total_houses"],
             total_properties=r["total_flats"] + r["total_houses"],

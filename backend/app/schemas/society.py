@@ -199,6 +199,7 @@ class SocietyReportOut(BaseModel):
     status: SocietyStatus
     city: str | None
     state: str | None
+    structure_type: HouseType
     total_flats: int
     total_houses: int
     total_properties: int
