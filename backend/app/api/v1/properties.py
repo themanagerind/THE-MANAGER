@@ -32,12 +32,14 @@ from app.core.security import CurrentUser, require_role
 from app.models.enums import Role
 from app.schemas.property import (
     PropertyCreateIn,
+    PropertyDeleteDecisionIn,
+    PropertyDeleteRequestOut,
     PropertyOut,
     PropertyStatusUpdateIn,
     SocietyLocationCreateIn,
     SocietyLocationOut,
 )
-from app.services import property_service, society_service
+from app.services import property_delete_service, property_service, society_service
 
 router = APIRouter(prefix="/properties", tags=["properties"])
 
@@ -117,3 +119,51 @@ async def update_property_status(
         db, current.society_id, property_id, body.status.value
     )
     return PropertyOut.model_validate(prop)
+
+
+@router.get("/delete-requests/pending", response_model=list[PropertyDeleteRequestOut])
+async def list_pending_property_delete_requests_for_admin(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
+) -> list[PropertyDeleteRequestOut]:
+    """Platform-Owner-initiated Bungalow house/floor deletions awaiting
+    this Admin's sign-off — see PropertyDeleteRequest's own docstring."""
+    reqs = await property_delete_service.list_pending_for_admin(db, current.society_id)
+    return [PropertyDeleteRequestOut.model_validate(r) for r in reqs]
+
+
+@router.post("/delete-requests/{request_id}/decision", response_model=PropertyDeleteRequestOut)
+async def decide_property_delete_request_as_admin(
+    request_id: uuid.UUID,
+    body: PropertyDeleteDecisionIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
+) -> PropertyDeleteRequestOut:
+    req = await property_delete_service.decide_property_deletion_as_admin(
+        db, current.society_id, current.user_id, request_id, body.approve, body.decision_reason
+    )
+    return PropertyDeleteRequestOut.model_validate(req)
+
+
+@router.get("/delete-requests/pending/mine", response_model=list[PropertyDeleteRequestOut])
+async def list_pending_property_delete_requests_for_sub_admin(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SUB_ADMIN))],
+) -> list[PropertyDeleteRequestOut]:
+    """Scoped to just this Sub-admin's own assigned Row(s) — see
+    PropertyDeleteRequest.sub_admin_id."""
+    reqs = await property_delete_service.list_pending_for_sub_admin(db, current.user_id)
+    return [PropertyDeleteRequestOut.model_validate(r) for r in reqs]
+
+
+@router.post("/delete-requests/{request_id}/decision/mine", response_model=PropertyDeleteRequestOut)
+async def decide_property_delete_request_as_sub_admin(
+    request_id: uuid.UUID,
+    body: PropertyDeleteDecisionIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SUB_ADMIN))],
+) -> PropertyDeleteRequestOut:
+    req = await property_delete_service.decide_property_deletion_as_sub_admin(
+        db, current.society_id, current.user_id, request_id, body.approve, body.decision_reason
+    )
+    return PropertyDeleteRequestOut.model_validate(req)

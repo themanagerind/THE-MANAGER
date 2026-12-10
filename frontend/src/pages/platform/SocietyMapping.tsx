@@ -590,17 +590,16 @@ function UnitsStep({
 
       {selectedLocation && !isWing && (
         <p className="text-xs text-navy-muted">
-          Rows/Bungalows have no floors of their own — add the houses below first, then set each one's own
-          "Floors above ground" once it's on record (a Row's houses don't all have to match). If a house's floors
-          are occupied by different families, use that house's "+ Add floor" to give each floor its own number and
-          its own Resident.
+          Rows/Bungalows have no floors of their own — add the houses below first, then use the "Add a floor to an
+          existing house" tool above to set a house's own "Floors above ground" (a Row's houses don't all have to
+          match), add a separately-occupied floor as its own house, edit a typo, or delete one.
         </p>
       )}
 
       {ready && (
         <>
           {propertiesLoading && <Loader />}
-          {existingUnits.length > 0 && (
+          {isWing && existingUnits.length > 0 && (
             <div>
               <label className="block text-sm text-navy-muted mb-1">
                 Already on record — click one to fix a typo
@@ -613,7 +612,7 @@ function UnitsStep({
                     unit={u}
                     locationId={selectedLocationId}
                     unitPrefix={unitPrefix}
-                    houseType={isWing ? "FLAT" : "BUNGALOW"}
+                    houseType="FLAT"
                     floors={floors}
                     onChanged={onUnitsChanged}
                   />
@@ -683,6 +682,7 @@ function AddFloorToHouse({
   const [houseNumberDraft, setHouseNumberDraft] = useState("");
   const [floorsAboveGround, setFloorsAboveGround] = useState("0");
   const [error, setError] = useState<string | null>(null);
+  const [deleteRequested, setDeleteRequested] = useState<string | null>(null);
 
   const housesInRow = properties
     .filter((p) => p.location_id === rowId)
@@ -711,20 +711,26 @@ function AddFloorToHouse({
     onError: (e) => setError(apiErrorMessage(e, "Couldn't save — that number may already be in use.")),
   });
 
+  // User-requested: unlike every other delete in this tool, a Bungalow
+  // house/floor here isn't removed immediately — it needs the society's
+  // Admin to sign off, plus its Sub-admin too if one is scoped to this
+  // Row, before the real delete happens (property_delete_service).
   const remove = useMutation({
-    mutationFn: () => societiesApi.deleteProperty(societyId, selectedHouse!.id),
+    mutationFn: () => societiesApi.requestPropertyDeletion(societyId, selectedHouse!.id),
     onSuccess: () => {
+      setDeleteRequested(selectedHouse?.house_number ?? null);
       setHouseId("");
       setEditing(false);
       setError(null);
       onChanged();
     },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't delete — it may already be linked to a Resident.")),
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't request deletion.")),
   });
 
   function handleDelete() {
     if (!selectedHouse) return;
-    if (window.confirm(`Delete "${selectedHouse.house_number}"? This can't be undone.`)) {
+    if (window.confirm(`Request deletion of "${selectedHouse.house_number}"? It won't be removed until the Admin (and Sub-admin, if one covers this Row) approves.`)) {
+      setDeleteRequested(null);
       remove.mutate();
     }
   }
@@ -745,6 +751,7 @@ function AddFloorToHouse({
     setFloorSuffix("");
     setEditing(false);
     setError(null);
+    setDeleteRequested(null);
   }
   function handleHouseChange(id: string, house: PropertyOut | undefined) {
     setHouseId(id);
@@ -752,6 +759,7 @@ function AddFloorToHouse({
     setEditing(false);
     setFloorsAboveGround(house ? String(house.floors_above_ground) : "0");
     setError(null);
+    setDeleteRequested(null);
   }
 
   return (
@@ -865,6 +873,12 @@ function AddFloorToHouse({
         </div>
       )}
 
+      {deleteRequested && (
+        <p className="text-xs text-navy-muted">
+          Delete requested for &quot;{deleteRequested}&quot; — waiting on the Admin (and Sub-admin, if one covers
+          this Row) to approve before it's actually removed.
+        </p>
+      )}
       {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
@@ -893,7 +907,6 @@ function ExistingUnitRow({
     unit.house_number.startsWith(unitPrefix) ? unit.house_number.slice(unitPrefix.length) : unit.house_number
   );
   const [floorNumber, setFloorNumber] = useState(unit.floor_number != null ? String(unit.floor_number) : "");
-  const [floorsAboveGround, setFloorsAboveGround] = useState(String(unit.floors_above_ground));
   const [error, setError] = useState<string | null>(null);
 
   const save = useMutation({
@@ -919,23 +932,9 @@ function ExistingUnitRow({
     onError: (e) => setError(apiErrorMessage(e, "Couldn't delete — it may already be linked to a Resident.")),
   });
 
-  // Bungalow-only — how many storeys THIS house has above the ground
-  // floor. A Row's houses don't all have the same number of floors, so
-  // this is set per house, after it's created (not up front).
-  const saveFloors = useMutation({
-    mutationFn: () => societiesApi.updatePropertyFloors(societyId, unit.id, Number(floorsAboveGround)),
-    onSuccess: () => {
-      setError(null);
-      onChanged();
-    },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't update floors.")),
-  });
-  const floorsDirty = Number(floorsAboveGround) !== unit.floors_above_ground;
-
-  // Adding a floor as its own Property (ground floor one family, first
-  // floor another) moved to the dedicated AddFloorToHouse tool above —
-  // picking the house from a dropdown there instead of scrolling this
-  // list to find it and click a "+ Add floor" buried in its row.
+  // Bungalow-specific actions (floors-above-ground, add-a-floor) moved to
+  // the dedicated AddFloorToHouse tool above — this list is Wings/Flats-
+  // only now (ExistingUnitRow is only ever called with houseType "FLAT").
 
   function handleDelete() {
     if (window.confirm(`Delete "${unit.house_number}"? This can't be undone.`)) {
@@ -948,26 +947,6 @@ function ExistingUnitRow({
       <li className="space-y-1.5 px-3 py-1.5 border border-line rounded bg-paper">
         <div className="text-sm text-ink flex items-center gap-2">
           <span className="flex-1">{unit.house_number}</span>
-          {!isWing && (
-            <div className="flex items-center gap-1">
-              <label className="text-xs text-navy-muted whitespace-nowrap">Floors above ground</label>
-              <input
-                type="number"
-                min={0}
-                value={floorsAboveGround}
-                onChange={(e) => setFloorsAboveGround(e.target.value)}
-                className="w-14 px-1.5 py-1 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-              />
-              <Button
-                variant="secondary"
-                loading={saveFloors.isPending}
-                disabled={!floorsDirty}
-                onClick={() => saveFloors.mutate()}
-              >
-                Save
-              </Button>
-            </div>
-          )}
           <button
             type="button"
             onClick={() => {

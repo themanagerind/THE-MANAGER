@@ -344,47 +344,98 @@ export function WingPreview({
   );
 }
 
+/** A floor added via AddFloorToHouse (SocietyMapping.tsx) to split one
+ * house's floors across different Residents is its own Property, named
+ * by suffixing the base house's own number (e.g. base "A1-8" -> floor
+ * "A1-8-2") — not a 17th house next to "A1-16", just an extra floor on
+ * "A1-8". Detected by actually finding that parent among this Row's own
+ * properties (not just "contains a second hyphen"), so a base house
+ * someone genuinely named with a hyphen in it isn't mistaken for one. */
+function groupRowHouses(properties: PropertyOut[]): { base: PropertyOut; floors: PropertyOut[] }[] {
+  const byNumber = new Map(properties.map((p) => [p.house_number, p]));
+  const floorsByParent = new Map<string, PropertyOut[]>();
+  const baseHouses: PropertyOut[] = [];
+
+  for (const p of properties) {
+    const lastDash = p.house_number.lastIndexOf("-");
+    const parentNumber = lastDash === -1 ? null : p.house_number.slice(0, lastDash);
+    const parent = parentNumber ? byNumber.get(parentNumber) : undefined;
+    if (parent && parent.id !== p.id) {
+      if (!floorsByParent.has(parent.id)) floorsByParent.set(parent.id, []);
+      floorsByParent.get(parent.id)!.push(p);
+    } else {
+      baseHouses.push(p);
+    }
+  }
+
+  return baseHouses
+    .sort(byHouseNumber)
+    .map((base) => ({
+      base,
+      floors: (floorsByParent.get(base.id) ?? []).sort(byHouseNumber),
+    }));
+}
+
 export function RowCard({
   row, properties, onSelectUnit,
 }: { row: SocietyLocationOut; properties: PropertyOut[]; onSelectUnit?: (locationId: string, floorNumber: number | null) => void }) {
   if (properties.length === 0) return <EmptyCard label={row.name} />;
 
-  const houses = [...properties].sort(byHouseNumber);
-  const houseW = boxWidthFor(houses.map((p) => p.house_number), HOUSE_W);
+  const houses = groupRowHouses(properties);
+  const houseW = boxWidthFor(houses.map((h) => h.base.house_number), HOUSE_W);
   const cols = gridColumns(houses.length, houseW);
   const rows = Math.ceil(houses.length / cols);
   const width = cols * houseW + (cols - 1) * GAP_X;
   const height = rows * HOUSE_H + (rows - 1) * GAP_Y;
+  const extraFloorCount = properties.length - houses.length;
 
   return (
     <div className="flex flex-col items-center">
       <div className="text-sm font-bold text-navy mb-1">{row.name}</div>
       <svg width={width} height={height} viewBox={`0 0 ${width} ${height}`}>
-        {houses.map((p, i) => {
+        {houses.map(({ base, floors }, i) => {
           const col = i % cols;
           const rowIdx = Math.floor(i / cols);
           const x = col * (houseW + GAP_X);
           const y = rowIdx * (HOUSE_H + GAP_Y);
-          const occ = p.is_occupied;
+          const occ = base.is_occupied;
+          const floorLabel =
+            floors.length > 0
+              ? ` — plus ${floors.length} separately-occupied floor${floors.length !== 1 ? "s" : ""}: ${floors
+                  .map((f) => f.house_number)
+                  .join(", ")}`
+              : "";
           return (
             <g
-              key={p.id}
+              key={base.id}
               style={{ cursor: onSelectUnit ? "pointer" : "default" }}
               onClick={() => onSelectUnit?.(row.id, null)}
             >
-              <title>{`${p.house_number} — ${occ ? "occupied" : "vacant"}`}</title>
+              <title>{`${base.house_number} — ${occ ? "occupied" : "vacant"}${floorLabel}`}</title>
               <rect
                 x={x} y={y} width={houseW} height={HOUSE_H} rx={4}
                 fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
               />
               <text x={x + houseW / 2} y={y + HOUSE_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill={occ ? OCC_TEXT : VAC_TEXT}>
-                {p.house_number}
+                {base.house_number}
               </text>
+              {floors.length > 0 && (
+                <g>
+                  <circle cx={x + houseW - 7} cy={y + 7} r={7} fill={OCC_STROKE} />
+                  <text x={x + houseW - 7} y={y + 10} textAnchor="middle" fontSize={9} fontWeight={700} fill="#FFFFFF">
+                    +{floors.length}
+                  </text>
+                </g>
+              )}
             </g>
           );
         })}
       </svg>
-      <div className="text-xs text-navy-muted mt-1">{houses.length} house{houses.length !== 1 ? "s" : ""}</div>
+      <div className="text-xs text-navy-muted mt-1">
+        {houses.length} house{houses.length !== 1 ? "s" : ""}
+        {extraFloorCount > 0 &&
+          ` (plus ${extraFloorCount} separately-occupied extra floor${extraFloorCount !== 1 ? "s" : ""})`}
+      </div>
     </div>
   );
 }

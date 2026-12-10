@@ -11,6 +11,7 @@ from app.schemas.property import (
     BungalowStructureIn,
     FlatsStructureIn,
     PropertyCreateIn,
+    PropertyDeleteRequestOut,
     PropertyFloorsUpdateIn,
     PropertyOut,
     PropertyUpdateIn,
@@ -30,7 +31,7 @@ from app.schemas.society import (
     SocietyStatusUpdateIn,
     SocietyUpdateIn,
 )
-from app.services import property_service, society_service
+from app.services import property_delete_service, property_service, society_service
 from sqlalchemy.ext.asyncio import AsyncSession
 
 router = APIRouter(prefix="/societies", tags=["societies"])
@@ -322,6 +323,27 @@ async def delete_society_property(
     while nothing else references it yet (409 otherwise; use the status
     toggle to mark it INACTIVE instead)."""
     await society_service.delete_society_property(db, society_id, property_id)
+
+
+@router.post(
+    "/{society_id}/properties/{property_id}/delete-request",
+    response_model=PropertyDeleteRequestOut,
+    status_code=status.HTTP_201_CREATED,
+)
+async def request_property_deletion(
+    society_id: uuid.UUID,
+    property_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.PLATFORM_OWNER))],
+) -> PropertyDeleteRequestOut:
+    """User-requested: unlike delete_society_property above (immediate),
+    deleting a Bungalow house/floor from the Mapping page's "Add a floor
+    to an existing house" tool needs the society's Admin to sign off,
+    plus its Sub-admin too if one is scoped to that Row — see
+    PropertyDeleteRequest's own docstring. The actual delete only happens
+    once property_delete_service finalizes it."""
+    req = await property_delete_service.request_property_deletion(db, society_id, property_id, current.user_id)
+    return PropertyDeleteRequestOut.model_validate(req)
 
 
 @router.patch("/{society_id}/properties/{property_id}/floors", response_model=PropertyOut)

@@ -1,6 +1,28 @@
 import { apiClient } from "@/api/client";
 import type { PropertyOut } from "@/api/properties";
-import type { HouseType, LocationType, SocietyStatus } from "@/types/enums";
+import type { HouseType, LocationType, RoleRequestStatus, SocietyStatus } from "@/types/enums";
+
+/** A Platform Owner's pending/decided request to delete a Bungalow house/
+ * floor-property — needs the society's Admin to sign off, plus its
+ * Sub-admin too if one is scoped to that Row, before the delete actually
+ * happens (see backend PropertyDeleteRequest's own docstring). */
+export interface PropertyDeleteRequestOut {
+  id: string;
+  society_id: string;
+  property_id: string;
+  location_id: string;
+  house_number: string;
+  requested_by: string;
+  requested_at: string;
+  status: RoleRequestStatus;
+  admin_approved: boolean | null;
+  admin_decided_at: string | null;
+  admin_decision_reason: string | null;
+  sub_admin_approval_required: boolean;
+  sub_admin_approved: boolean | null;
+  sub_admin_decided_at: string | null;
+  sub_admin_decision_reason: string | null;
+}
 
 export interface SocietyOut {
   id: string;
@@ -206,6 +228,26 @@ export const societiesApi = {
    * (a Resident, a payment...) references it yet. */
   deleteProperty: (societyId: string, propertyId: string) =>
     apiClient.delete(`/societies/${societyId}/properties/${propertyId}`),
+  /** User-requested: unlike deleteProperty above (immediate), deleting a
+   * Bungalow house/floor from "Add a floor to an existing house" needs
+   * the society's Admin to sign off, plus its Sub-admin too if one is
+   * scoped to that Row — the real delete only happens once both required
+   * approvals are in. */
+  requestPropertyDeletion: (societyId: string, propertyId: string) =>
+    apiClient.post<PropertyDeleteRequestOut>(`/societies/${societyId}/properties/${propertyId}/delete-request`),
+};
+
+export const propertyDeleteRequestsApi = {
+  pendingForAdmin: () => apiClient.get<PropertyDeleteRequestOut[]>("/properties/delete-requests/pending"),
+  decideAsAdmin: (requestId: string, approve: boolean, decisionReason?: string) =>
+    apiClient.post<PropertyDeleteRequestOut>(`/properties/delete-requests/${requestId}/decision`, {
+      approve, decision_reason: decisionReason,
+    }),
+  pendingForSubAdmin: () => apiClient.get<PropertyDeleteRequestOut[]>("/properties/delete-requests/pending/mine"),
+  decideAsSubAdmin: (requestId: string, approve: boolean, decisionReason?: string) =>
+    apiClient.post<PropertyDeleteRequestOut>(`/properties/delete-requests/${requestId}/decision/mine`, {
+      approve, decision_reason: decisionReason,
+    }),
 };
 
 export const locationsApi = {

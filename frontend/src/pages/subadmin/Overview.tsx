@@ -1,8 +1,10 @@
+import { useState } from "react";
 import { Link } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { paymentsApi } from "@/api/payments";
 import { complaintsApi } from "@/api/complaints";
 import { adminChangeApi, type PendingAdminChangeApprovalOut } from "@/api/adminChange";
+import { propertyDeleteRequestsApi, type PropertyDeleteRequestOut } from "@/api/societies";
 import { Loader, apiErrorMessage } from "@/components/States";
 import { Button } from "@/components/Button";
 
@@ -43,6 +45,21 @@ export function SubAdminOverview() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: adminChangeQueryKey }),
   });
 
+  // User-requested: a Platform Owner deleting a Bungalow house/floor from
+  // a Row this Sub-admin is scoped to needs this sign-off too, alongside
+  // the society's Admin, before it's actually removed.
+  const deleteRequestsQueryKey = ["subadmin", "property-delete-requests", "pending"];
+  const [deleteReasonDrafts, setDeleteReasonDrafts] = useState<Record<string, string>>({});
+  const deleteRequests = useQuery({
+    queryKey: deleteRequestsQueryKey,
+    queryFn: () => propertyDeleteRequestsApi.pendingForSubAdmin().then((r) => r.data),
+  });
+  const decideDelete = useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+      propertyDeleteRequestsApi.decideAsSubAdmin(id, approve, deleteReasonDrafts[id]?.trim() || undefined),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: deleteRequestsQueryKey }),
+  });
+
   const loading = pendingPayments.isLoading || complaints.isLoading;
   const openComplaints = complaints.data?.filter((c) => c.status === "OPEN").length ?? 0;
 
@@ -77,6 +94,48 @@ export function SubAdminOverview() {
                   <Button
                     loading={decide.isPending && decide.variables?.requestId === a.request_id && decide.variables?.approve}
                     onClick={() => decide.mutate({ requestId: a.request_id, approve: true })}
+                  >
+                    Approve
+                  </Button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+
+      {deleteRequests.data && deleteRequests.data.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-medium text-navy-muted">House deletion approvals</h2>
+          <ul className="space-y-2">
+            {deleteRequests.data.map((req: PropertyDeleteRequestOut) => (
+              <li key={req.id} className="border border-line rounded p-4 bg-white space-y-2">
+                <p className="text-sm text-ink">
+                  The Platform Owner wants to delete <span className="font-medium">{req.house_number}</span> in a
+                  Row you're assigned to — it won't be removed unless you (and the Admin) approve.
+                </p>
+                <input
+                  value={deleteReasonDrafts[req.id] ?? ""}
+                  onChange={(e) => setDeleteReasonDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                  placeholder="Reason (optional, shown if you reject)"
+                  className="w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+                />
+                {decideDelete.isError && decideDelete.variables?.id === req.id && (
+                  <p className="text-xs text-danger">
+                    {apiErrorMessage(decideDelete.error, "Could not record your decision.")}
+                  </p>
+                )}
+                <div className="flex gap-2 justify-end">
+                  <Button
+                    variant="secondary"
+                    loading={decideDelete.isPending && decideDelete.variables?.id === req.id && !decideDelete.variables?.approve}
+                    onClick={() => decideDelete.mutate({ id: req.id, approve: false })}
+                  >
+                    Reject
+                  </Button>
+                  <Button
+                    loading={decideDelete.isPending && decideDelete.variables?.id === req.id && decideDelete.variables?.approve}
+                    onClick={() => decideDelete.mutate({ id: req.id, approve: true })}
                   >
                     Approve
                   </Button>

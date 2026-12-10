@@ -626,3 +626,59 @@ class AdminChangeApproval(Base, UUIDPKMixin):
             "request_id", "sub_admin_id", name="ux_admin_change_approvals_request_subadmin"
         ),
     )
+
+
+class PropertyDeleteRequest(Base, UUIDPKMixin):
+    """Platform Owner deleting a Bungalow house/floor-property from the
+    Society Mapping page's "Add a floor to an existing house" tool needs
+    sign-off first — unlike every other Platform Owner property write,
+    which is immediate (they already run the whole platform). Needs
+    approval from the society's Admin, AND — only if one is actually
+    assigned — the Sub-admin scoped to this property's Row
+    (SubAdminScope.location_id); sub_admin_approval_required and
+    sub_admin_id snapshot whether one existed and who, at request time,
+    so a scope assigned/revoked afterward doesn't retroactively change
+    what this request needs or who it's addressed to. A single reject
+    (either approver) cancels the whole request; the actual delete
+    (property_service.delete_property) only runs once every required
+    approval is in (property_delete_service.decide_property_deletion).
+    house_number/location_id are snapshotted since the Property itself
+    may no longer exist once this finalizes. property_id/location_id are
+    deliberately not ForeignKeys — same reasoning as PropertyLinkRequest's
+    property_id — this row outlives the Property once deletion finalizes."""
+
+    __tablename__ = "property_delete_requests"
+
+    society_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("societies.id"), nullable=False
+    )
+    property_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    location_id: Mapped[uuid.UUID] = mapped_column(UUID(as_uuid=True), nullable=False)
+    house_number: Mapped[str] = mapped_column(String(50), nullable=False)
+    requested_by: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
+    )
+    requested_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False)
+    status: Mapped[RoleRequestStatus] = mapped_column(
+        pg_enum(RoleRequestStatus, "role_request_status_enum"),
+        nullable=False,
+        default=RoleRequestStatus.PENDING,
+    )
+
+    admin_approved_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    admin_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    admin_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    admin_decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
+
+    # Snapshotted at creation — whether a Sub-admin was scoped to this
+    # property's Row at all, and if so, which one. NULL/False means this
+    # request only ever needed Admin approval.
+    sub_admin_approval_required: Mapped[bool] = mapped_column(Boolean, nullable=False)
+    sub_admin_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    sub_admin_approved: Mapped[bool | None] = mapped_column(Boolean, nullable=True)
+    sub_admin_decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sub_admin_decision_reason: Mapped[str | None] = mapped_column(Text, nullable=True)
