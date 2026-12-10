@@ -84,6 +84,23 @@ class Society(Base, UUIDPKMixin, TimestampMixin):
     admin_mapping_updated_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
+    # User-requested: a society is Flats-structured (Wings/Flats) or
+    # Bungalow-structured (Rows/Houses), never both — chosen once at
+    # creation (SocietyCreateIn.structure_type, required there) and fixed
+    # afterward (SocietyUpdateIn deliberately doesn't expose it, same
+    # immutability stance as `code`). property_service.create_location/
+    # update_location and society_service.generate_flats_structure/
+    # generate_bungalow_structure all enforce it against this field.
+    # Reuses HouseType/house_type_enum (already on Property.house_type)
+    # instead of a new enum — same two values, same meaning, one level up.
+    # default=HouseType.FLAT is a Python-side (not DB-side) default: it
+    # only applies when a test builds a Society(...) row directly without
+    # going through the API, so the whole existing test suite's fixtures
+    # keep working unmodified; a real create_society call always passes
+    # this explicitly from the now-required SocietyCreateIn.structure_type.
+    structure_type: Mapped[HouseType] = mapped_column(
+        pg_enum(HouseType, "house_type_enum"), nullable=False, default=HouseType.FLAT,
+    )
 
     __table_args__ = (
         CheckConstraint(

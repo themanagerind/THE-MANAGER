@@ -4,8 +4,14 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field, model_validator
 
-from app.models.enums import SocietyStatus
+from app.models.enums import HouseType, LocationType, SocietyStatus
 from app.schemas.property import SocietyLocationCreateIn
+
+# Same map as property_service.EXPECTED_LOCATION_TYPE — duplicated rather
+# than imported to avoid a schemas->services import (schemas are meant to
+# stay below services in the dependency graph); keep both in sync if this
+# rule ever changes.
+_EXPECTED_LOCATION_TYPE = {HouseType.FLAT: LocationType.WING, HouseType.BUNGALOW: LocationType.ROW}
 
 
 class SocietySignupIn(BaseModel):
@@ -53,13 +59,23 @@ class SocietyCreateIn(BaseModel):
     at creation time would just get in the way for a Platform Owner who
     doesn't have that detail yet. Same for the GPS pin — a Platform Owner
     may not have it handy at creation and can add it later via
-    SocietyUpdateIn."""
+    SocietyUpdateIn.
+
+    `structure_type` IS required, unlike those — a society is either
+    Flats-structured (Wings/Flats) or Bungalow-structured (Rows/Houses),
+    never both, and this is the one chance to say which: it's fixed for
+    good once set (SocietyUpdateIn doesn't expose it) since changing it
+    later would orphan whatever Wings/Rows/Flats/Houses already exist.
+    Any `locations` given here must already match it — enforced below —
+    the same rule property_service.create_location enforces for every
+    Wing/Row added after creation."""
 
     name: str = Field(max_length=200)
     address: str
     city: str = Field(max_length=100)
     state: str = Field(max_length=100)
     pincode: str = Field(max_length=10)
+    structure_type: HouseType
     locations: list[SocietyLocationCreateIn] = []
     latitude: float | None = Field(default=None, ge=-90, le=90)
     longitude: float | None = Field(default=None, ge=-180, le=180)
@@ -68,6 +84,17 @@ class SocietyCreateIn(BaseModel):
     def _gps_both_or_neither(self) -> "SocietyCreateIn":
         if (self.latitude is None) != (self.longitude is None):
             raise ValueError("Provide both latitude and longitude, or neither")
+        return self
+
+    @model_validator(mode="after")
+    def _locations_match_structure_type(self) -> "SocietyCreateIn":
+        expected = _EXPECTED_LOCATION_TYPE[self.structure_type]
+        mismatched = [loc.name for loc in self.locations if loc.location_type != expected]
+        if mismatched:
+            raise ValueError(
+                f"This society is {self.structure_type.value}-structured — "
+                f"only {expected.value} locations are allowed, not: {', '.join(mismatched)}"
+            )
         return self
 
 
@@ -99,10 +126,14 @@ class SocietyUpdateIn(BaseModel):
 class SocietyLookupOut(BaseModel):
     """Public, minimal — used by the Admin/Resident signup forms to find
     their society by its code without needing its internal UUID, and
-    without exposing the full society list (that stays Platform-Owner-only)."""
+    without exposing the full society list (that stays Platform-Owner-only).
+    Also reused by GET /societies/me for an authenticated Admin's own
+    Properties page — structure_type isn't sensitive (same level as
+    name), so one schema covers both without a second endpoint."""
 
     id: uuid.UUID
     name: str
+    structure_type: HouseType
 
 
 class SocietySearchResultOut(BaseModel):
@@ -131,6 +162,9 @@ class SocietyOut(BaseModel):
     latitude: float | None
     longitude: float | None
     created_at: datetime
+    # Fixed at creation (SocietyCreateIn.structure_type), never editable
+    # after — see that field's own docstring for why.
+    structure_type: HouseType
     # User-requested: whether this society's Admin can add/edit Wings/
     # Rows/Flats themselves — a Platform Owner toggle, defaults True.
     admin_can_manage_properties: bool

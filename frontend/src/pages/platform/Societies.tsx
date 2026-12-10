@@ -10,7 +10,7 @@ import { Table } from "@/components/Table";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
-import type { LocationType } from "@/types/enums";
+import type { HouseType, LocationType } from "@/types/enums";
 
 /** Shared by CreateSocietyModal/EditSocietyModal's "Use my current
  * location" button — the browser's own GPS/network location, so a
@@ -233,9 +233,8 @@ export function PlatformSocieties() {
   );
 }
 
-interface LocationRow {
+interface NewLocationEntry {
   name: string;
-  location_type: LocationType;
 }
 
 function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
@@ -244,11 +243,16 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
   const [state, setState] = useState("");
   const [address, setAddress] = useState("");
   const [pincode, setPincode] = useState("");
-  const [locations, setLocations] = useState<LocationRow[]>([]);
+  const [locations, setLocations] = useState<NewLocationEntry[]>([]);
   const [latitude, setLatitude] = useState("");
   const [longitude, setLongitude] = useState("");
   const { detect, detecting, detectError } = useDetectGpsLocation(setLatitude, setLongitude);
-  const [structureType, setStructureType] = useState<"FLATS" | "BUNGALOW">("FLATS");
+  // Required (not optional) — a society is Flats-structured (Wings/Flats)
+  // or Bungalow-structured (Rows/Houses), never both, and this can't
+  // change after creation (backend: Society.structure_type). Every
+  // Wing/Row added below, now or later, takes this type automatically —
+  // there's no longer a per-row WING/ROW choice to make.
+  const [structureType, setStructureType] = useState<HouseType>("FLAT");
   const [rowCount, setRowCount] = useState("");
   const [housesPerRow, setHousesPerRow] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -263,10 +267,12 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
 
   const create = useMutation({
     mutationFn: async () => {
+      const locationType: LocationType = structureType === "BUNGALOW" ? "ROW" : "WING";
       const societyResp = await societiesApi.create({
         name: name.trim(), city: city.trim(), state: state.trim(),
         address: address.trim(), pincode: pincode.trim(),
-        locations: locations.filter((l) => l.name.trim()).map((l) => ({ name: l.name.trim(), location_type: l.location_type })),
+        structure_type: structureType,
+        locations: locations.filter((l) => l.name.trim()).map((l) => ({ name: l.name.trim(), location_type: locationType })),
         latitude: latitude.trim() ? Number(latitude) : undefined,
         longitude: longitude.trim() ? Number(longitude) : undefined,
       });
@@ -297,17 +303,10 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
   });
 
   function addLocationRow() {
-    setLocations((prev) => [...prev, { name: "", location_type: structureType === "BUNGALOW" ? "ROW" : "WING" }]);
+    setLocations((prev) => [...prev, { name: "" }]);
   }
-  // Bungalow societies are addressed by Row, Flats societies by Wing —
-  // switching Structure re-labels every already-added entry to match,
-  // instead of leaving them stuck as whatever was picked before.
-  function handleStructureTypeChange(next: "FLATS" | "BUNGALOW") {
-    setStructureType(next);
-    setLocations((prev) => prev.map((l) => ({ ...l, location_type: next === "BUNGALOW" ? "ROW" : "WING" })));
-  }
-  function updateLocationRow(index: number, patch: Partial<LocationRow>) {
-    setLocations((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
+  function updateLocationRow(index: number, name: string) {
+    setLocations((prev) => prev.map((l, i) => (i === index ? { ...l, name } : l)));
   }
   function removeLocationRow(index: number) {
     setLocations((prev) => prev.filter((_, i) => i !== index));
@@ -375,67 +374,31 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
         <Input label="Pincode" value={pincode} onChange={(e) => setPincode(e.target.value)} />
 
         <div className="border-t border-line pt-3">
-          <div className="flex items-center justify-between mb-2">
-            <label className="block text-sm text-navy-muted">Wings/Rows (optional)</label>
-            <Button variant="secondary" onClick={addLocationRow}>Add Wing/Row</Button>
-          </div>
-          {locations.length === 0 && (
-            <p className="text-xs text-navy-muted">
-              Skip this if you don't have the details yet — the Admin can add Wings/Rows later.
-            </p>
-          )}
-          <div className="space-y-2">
-            {locations.map((loc, i) => (
-              <div key={i} className="flex gap-2 items-center">
-                <input
-                  value={loc.name}
-                  onChange={(e) => updateLocationRow(i, { name: e.target.value })}
-                  placeholder="e.g. Wing A"
-                  className="flex-1 px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-                />
-                <select
-                  value={loc.location_type}
-                  onChange={(e) => updateLocationRow(i, { location_type: e.target.value as LocationType })}
-                  className="px-2 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-                >
-                  <option value="WING">Wing</option>
-                  <option value="ROW">Row</option>
-                </select>
-                <button
-                  type="button"
-                  onClick={() => removeLocationRow(i)}
-                  aria-label="Remove location"
-                  className="text-navy-muted hover:text-danger text-lg leading-none px-1"
-                >
-                  &times;
-                </button>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        <div className="border-t border-line pt-3">
-          <label className="block text-sm text-navy-muted mb-2">Structure (optional)</label>
+          <label className="block text-sm text-navy-muted mb-2">Structure</label>
+          <p className="text-xs text-navy-muted mb-2">
+            A society is Flats-structured (Wings/Flats) or Bungalow-structured (Rows/Houses) — pick once, this
+            can't be changed later (changing it would orphan whatever's already been mapped).
+          </p>
           <div className="flex gap-2 mb-3">
-            {(["FLATS", "BUNGALOW"] as const).map((opt) => (
+            {(["FLAT", "BUNGALOW"] as const).map((opt) => (
               <button
                 key={opt}
                 type="button"
-                onClick={() => handleStructureTypeChange(opt)}
+                onClick={() => setStructureType(opt)}
                 className={`px-3 py-1.5 rounded text-sm border ${
                   structureType === opt ? "bg-navy text-white border-navy" : "border-line text-navy-muted"
                 }`}
               >
-                {opt === "FLATS" ? "Flats" : "Bungalow"}
+                {opt === "FLAT" ? "Flats" : "Bungalow"}
               </button>
             ))}
           </div>
 
-          {structureType === "FLATS" ? (
+          {structureType === "FLAT" ? (
             <p className="text-xs text-navy-muted">
-              Wings, floors and flat numbers are set up after creating the society, from its "Mapping" page
-              (button next to the society in the table) — this lets you type each flat's real number instead
-              of a generated one.
+              Floors and flat numbers are set up after creating the society, from its "Mapping" page (button
+              next to the society in the table) — this lets you type each flat's real number instead of a
+              generated one.
             </p>
           ) : (
             <>
@@ -460,6 +423,43 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
               )}
             </>
           )}
+        </div>
+
+        <div className="border-t border-line pt-3">
+          <div className="flex items-center justify-between mb-2">
+            <label className="block text-sm text-navy-muted">
+              {structureType === "BUNGALOW" ? "Rows" : "Wings"} (optional)
+            </label>
+            <Button variant="secondary" onClick={addLocationRow}>
+              Add {structureType === "BUNGALOW" ? "Row" : "Wing"}
+            </Button>
+          </div>
+          {locations.length === 0 && (
+            <p className="text-xs text-navy-muted">
+              Skip this if you don't have the details yet — the Admin can add {structureType === "BUNGALOW" ? "Rows" : "Wings"}{" "}
+              later.
+            </p>
+          )}
+          <div className="space-y-2">
+            {locations.map((loc, i) => (
+              <div key={i} className="flex gap-2 items-center">
+                <input
+                  value={loc.name}
+                  onChange={(e) => updateLocationRow(i, e.target.value)}
+                  placeholder={structureType === "BUNGALOW" ? "e.g. Row A" : "e.g. Wing A"}
+                  className="flex-1 px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+                />
+                <button
+                  type="button"
+                  onClick={() => removeLocationRow(i)}
+                  aria-label="Remove location"
+                  className="text-navy-muted hover:text-danger text-lg leading-none px-1"
+                >
+                  &times;
+                </button>
+              </div>
+            ))}
+          </div>
         </div>
 
         <div className="border-t border-line pt-3">
@@ -511,7 +511,11 @@ function EditSocietyModal({
   const { detect, detecting, detectError } = useDetectGpsLocation(setLatitude, setLongitude);
   const [error, setError] = useState<string | null>(null);
   const [newLocationName, setNewLocationName] = useState("");
-  const [newLocationType, setNewLocationType] = useState<LocationType>("WING");
+  // Fixed by the society's own structure_type, set once at creation and
+  // never editable — no per-row choice here any more (the backend would
+  // reject a mismatched type anyway).
+  const isBungalow = society.structure_type === "BUNGALOW";
+  const newLocationType: LocationType = isBungalow ? "ROW" : "WING";
   const [locationError, setLocationError] = useState<string | null>(null);
 
   const locationsQueryKey = ["platform", "societies", society.id, "locations"];
@@ -549,7 +553,9 @@ function EditSocietyModal({
     <Modal open onClose={onClose} title={`Edit — ${society.name}`}>
       <div className="space-y-4">
         <Input label="Society name" value={name} onChange={(e) => setName(e.target.value)} autoFocus />
-        <p className="text-xs text-navy-muted -mt-2">Code: {society.code} (fixed, not editable)</p>
+        <p className="text-xs text-navy-muted -mt-2">
+          Code: {society.code} · Structure: {isBungalow ? "Bungalow" : "Flats"} (both fixed, not editable)
+        </p>
         <Input label="City" value={city} onChange={(e) => setCity(e.target.value)} />
         <Input label="State" value={state} onChange={(e) => setState(e.target.value)} />
         <Input label="Address" value={address} onChange={(e) => setAddress(e.target.value)} />
@@ -587,13 +593,13 @@ function EditSocietyModal({
         </div>
 
         <div className="border-t border-line pt-3">
-          <label className="block text-sm text-navy-muted mb-2">Wings/Rows</label>
+          <label className="block text-sm text-navy-muted mb-2">{isBungalow ? "Rows" : "Wings"}</label>
           {locationsQuery.isLoading && <Loader />}
           {locationsQuery.isError && (
-            <ErrorState message="Couldn't load wings/rows." onRetry={() => locationsQuery.refetch()} />
+            <ErrorState message={`Couldn't load ${isBungalow ? "rows" : "wings"}.`} onRetry={() => locationsQuery.refetch()} />
           )}
           {locationsQuery.data && locationsQuery.data.length === 0 && (
-            <p className="text-xs text-navy-muted mb-2">No wings/rows yet.</p>
+            <p className="text-xs text-navy-muted mb-2">No {isBungalow ? "rows" : "wings"} yet.</p>
           )}
           {locationsQuery.data && locationsQuery.data.length > 0 && (
             <ul className="space-y-1 mb-2">
@@ -606,30 +612,22 @@ function EditSocietyModal({
             <input
               value={newLocationName}
               onChange={(e) => setNewLocationName(e.target.value)}
-              placeholder="e.g. Wing A"
+              placeholder={isBungalow ? "e.g. Row A" : "e.g. Wing A"}
               className="flex-1 px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
             />
-            <select
-              value={newLocationType}
-              onChange={(e) => setNewLocationType(e.target.value as LocationType)}
-              className="px-2 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-            >
-              <option value="WING">Wing</option>
-              <option value="ROW">Row</option>
-            </select>
             <Button
               variant="secondary"
               loading={addLocation.isPending}
               disabled={!newLocationName.trim()}
               onClick={() => addLocation.mutate()}
             >
-              Add
+              Add {isBungalow ? "Row" : "Wing"}
             </Button>
           </div>
           {locationError && <p className="text-sm text-danger mt-1">{locationError}</p>}
         </div>
 
-        <BulkStructureSection societyId={society.id} locationsQueryKey={locationsQueryKey} />
+        <BulkStructureSection societyId={society.id} locationsQueryKey={locationsQueryKey} structureType={society.structure_type} />
       </div>
     </Modal>
   );
@@ -709,10 +707,9 @@ function LocationRow({
 }
 
 function BulkStructureSection({
-  societyId, locationsQueryKey,
-}: { societyId: string; locationsQueryKey: QueryKey }) {
+  societyId, locationsQueryKey, structureType,
+}: { societyId: string; locationsQueryKey: QueryKey; structureType: HouseType }) {
   const queryClient = useQueryClient();
-  const [structureType, setStructureType] = useState<"FLATS" | "BUNGALOW">("FLATS");
   const [rowCount, setRowCount] = useState("");
   const [housesPerRow, setHousesPerRow] = useState("");
   const [structureError, setStructureError] = useState<string | null>(null);
@@ -743,22 +740,8 @@ function BulkStructureSection({
   return (
     <div className="border-t border-line pt-3">
       <label className="block text-sm text-navy-muted mb-2">Bulk-generate structure</label>
-      <div className="flex gap-2 mb-3">
-        {(["FLATS", "BUNGALOW"] as const).map((opt) => (
-          <button
-            key={opt}
-            type="button"
-            onClick={() => setStructureType(opt)}
-            className={`px-3 py-1.5 rounded text-sm border ${
-              structureType === opt ? "bg-navy text-white border-navy" : "border-line text-navy-muted"
-            }`}
-          >
-            {opt === "FLATS" ? "Flats" : "Bungalow"}
-          </button>
-        ))}
-      </div>
 
-      {structureType === "FLATS" ? (
+      {structureType === "FLAT" ? (
         <div className="mb-2">
           <p className="text-xs text-navy-muted mb-2">
             Wings, floors and flat numbers are managed from this society's Mapping page, not here — it lets

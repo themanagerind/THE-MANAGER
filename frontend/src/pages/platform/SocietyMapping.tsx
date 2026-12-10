@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { societiesApi, type SocietyLocationOut } from "@/api/societies";
@@ -132,7 +132,12 @@ export function SocietyMapping() {
       )}
 
       {tab === "LOCATIONS" && (
-        <LocationsStep societyId={societyId} locations={locations} locationsQueryKey={locationsQueryKey} />
+        <LocationsStep
+          societyId={societyId}
+          locations={locations}
+          locationsQueryKey={locationsQueryKey}
+          structureType={society?.structure_type}
+        />
       )}
 
       {tab === "FLOORS" && (
@@ -178,31 +183,17 @@ export function SocietyMapping() {
 }
 
 function LocationsStep({
-  societyId, locations, locationsQueryKey,
-}: { societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[] }) {
+  societyId, locations, locationsQueryKey, structureType,
+}: { societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[]; structureType: HouseType | undefined }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
-  const [locationType, setLocationType] = useState<LocationType>("WING");
   const [error, setError] = useState<string | null>(null);
 
-  // Default to whatever type this society already uses (a Bungalow
-  // society's Rows list has nothing but ROW entries) instead of always
-  // starting on WING — a Platform Owner adding the 6th Row to an all-Row
-  // society shouldn't have to flip this toggle every single time. This
-  // can't be the useState initializer above: this component mounts before
-  // the locations query resolves, with locations still "[]", so a
-  // lazy-initializer reads only that empty list and never re-runs once
-  // the real data arrives. Runs once, the first time locations becomes
-  // non-empty, and never again — so it doesn't fight a user's later
-  // manual toggle.
-  const inferredDefaultType = useRef(false);
-  useEffect(() => {
-    if (inferredDefaultType.current || locations.length === 0) return;
-    inferredDefaultType.current = true;
-    if (locations.every((l) => l.location_type === "ROW")) {
-      setLocationType("ROW");
-    }
-  }, [locations]);
+  // Fixed by the society's own structure_type (set once at creation,
+  // never editable after) — no per-entry Wing/Row choice any more, the
+  // backend would reject a mismatched one anyway.
+  const isBungalow = structureType === "BUNGALOW";
+  const locationType: LocationType = isBungalow ? "ROW" : "WING";
 
   const addLocation = useMutation({
     mutationFn: () => societiesApi.addLocation(societyId, name.trim(), locationType),
@@ -217,8 +208,8 @@ function LocationsStep({
   return (
     <div className="space-y-3 max-w-md">
       <p className="text-sm text-navy-muted">
-        Name every Wing (for Flats) and Row (for Bungalows) in this society — Floor, Flats/Houses and Overview
-        (next tabs) pick from this list. Typed a name wrong? Click it to fix it.
+        Name every {isBungalow ? "Row" : "Wing"} in this society — Floor, Flats/Houses and Overview (next tabs)
+        pick from this list. Typed a name wrong? Click it to fix it.
       </p>
       {locations.length === 0 && <p className="text-xs text-navy-muted">Nothing added yet — add the first one below.</p>}
       {locations.length > 0 && (
@@ -229,31 +220,14 @@ function LocationsStep({
         </ul>
       )}
       <div className="flex gap-2 items-end flex-wrap">
-        <div>
-          <label className="block text-sm text-navy-muted mb-1">Type</label>
-          <div className="flex gap-2">
-            {(["WING", "ROW"] as LocationType[]).map((opt) => (
-              <button
-                key={opt}
-                type="button"
-                onClick={() => setLocationType(opt)}
-                className={`px-3 py-2 rounded text-sm border ${
-                  locationType === opt ? "bg-navy text-white border-navy" : "border-line text-navy-muted"
-                }`}
-              >
-                {opt === "WING" ? "Wing" : "Row"}
-              </button>
-            ))}
-          </div>
-        </div>
         <Input
-          label={locationType === "WING" ? "Wing name" : "Row name"}
+          label={isBungalow ? "Row name" : "Wing name"}
           value={name}
           onChange={(e) => setName(e.target.value)}
-          placeholder={locationType === "WING" ? "e.g. Tower A" : "e.g. Row A"}
+          placeholder={isBungalow ? "e.g. Row A" : "e.g. Tower A"}
         />
-        <Button loading={addLocation.isPending} disabled={!name.trim()} onClick={() => addLocation.mutate()}>
-          Add {locationType === "WING" ? "Wing" : "Row"}
+        <Button loading={addLocation.isPending} disabled={!name.trim() || !structureType} onClick={() => addLocation.mutate()}>
+          Add {isBungalow ? "Row" : "Wing"}
         </Button>
       </div>
       {error && <p className="text-sm text-danger">{error}</p>}

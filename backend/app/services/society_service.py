@@ -83,6 +83,7 @@ async def create_society(db: AsyncSession, body: SocietyCreateIn) -> Society:
     society = Society(
         name=body.name, code=code, status=SocietyStatus.ACTIVE,
         address=body.address, city=body.city, state=body.state, pincode=body.pincode,
+        structure_type=body.structure_type,
         latitude=body.latitude, longitude=body.longitude,
     )
     db.add(society)
@@ -210,7 +211,12 @@ async def generate_flats_structure(
     loop above). Wings don't have to match each other (see
     FlatsStructureIn's docstring) — a taller tower next to a shorter one
     is exactly what this is for."""
-    await _get_society_or_404(db, society_id)
+    society = await _get_society_or_404(db, society_id)
+    if society.structure_type != HouseType.FLAT:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This society is Bungalow-structured — Wings/Flats can't be added to it.",
+        )
 
     towers = [
         SocietyLocation(
@@ -257,7 +263,12 @@ async def generate_bungalow_structure(
     only, which is always implied); additional storeys are set per-house
     afterward via update_property_floors_above_ground, since that varies
     house to house and can't be captured by a single bulk count."""
-    await _get_society_or_404(db, society_id)
+    society = await _get_society_or_404(db, society_id)
+    if society.structure_type != HouseType.BUNGALOW:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This society is Flats-structured — Rows/Houses can't be added to it.",
+        )
 
     rows = [
         SocietyLocation(society_id=society_id, name=f"Row {r}", location_type=LocationType.ROW)
