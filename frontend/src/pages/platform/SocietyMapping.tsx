@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Link, useParams } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { societiesApi, type SocietyLocationOut } from "@/api/societies";
@@ -182,14 +182,27 @@ function LocationsStep({
 }: { societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[] }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
-  // Default to whatever type this society already uses (a Bungalow society's
-  // Rows list has nothing but ROW entries) instead of always starting on
-  // WING — a Platform Owner adding the 6th Row to an all-Row society
-  // shouldn't have to flip this toggle every single time.
-  const [locationType, setLocationType] = useState<LocationType>(() =>
-    locations.length > 0 && locations.every((l) => l.location_type === "ROW") ? "ROW" : "WING"
-  );
+  const [locationType, setLocationType] = useState<LocationType>("WING");
   const [error, setError] = useState<string | null>(null);
+
+  // Default to whatever type this society already uses (a Bungalow
+  // society's Rows list has nothing but ROW entries) instead of always
+  // starting on WING — a Platform Owner adding the 6th Row to an all-Row
+  // society shouldn't have to flip this toggle every single time. This
+  // can't be the useState initializer above: this component mounts before
+  // the locations query resolves, with locations still "[]", so a
+  // lazy-initializer reads only that empty list and never re-runs once
+  // the real data arrives. Runs once, the first time locations becomes
+  // non-empty, and never again — so it doesn't fight a user's later
+  // manual toggle.
+  const inferredDefaultType = useRef(false);
+  useEffect(() => {
+    if (inferredDefaultType.current || locations.length === 0) return;
+    inferredDefaultType.current = true;
+    if (locations.every((l) => l.location_type === "ROW")) {
+      setLocationType("ROW");
+    }
+  }, [locations]);
 
   const addLocation = useMutation({
     mutationFn: () => societiesApi.addLocation(societyId, name.trim(), locationType),
