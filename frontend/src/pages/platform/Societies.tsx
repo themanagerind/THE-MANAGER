@@ -297,7 +297,14 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
   });
 
   function addLocationRow() {
-    setLocations((prev) => [...prev, { name: "", location_type: "WING" }]);
+    setLocations((prev) => [...prev, { name: "", location_type: structureType === "BUNGALOW" ? "ROW" : "WING" }]);
+  }
+  // Bungalow societies are addressed by Row, Flats societies by Wing —
+  // switching Structure re-labels every already-added entry to match,
+  // instead of leaving them stuck as whatever was picked before.
+  function handleStructureTypeChange(next: "FLATS" | "BUNGALOW") {
+    setStructureType(next);
+    setLocations((prev) => prev.map((l) => ({ ...l, location_type: next === "BUNGALOW" ? "ROW" : "WING" })));
   }
   function updateLocationRow(index: number, patch: Partial<LocationRow>) {
     setLocations((prev) => prev.map((l, i) => (i === index ? { ...l, ...patch } : l)));
@@ -414,7 +421,7 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
               <button
                 key={opt}
                 type="button"
-                onClick={() => setStructureType(opt)}
+                onClick={() => handleStructureTypeChange(opt)}
                 className={`px-3 py-1.5 rounded text-sm border ${
                   structureType === opt ? "bg-navy text-white border-navy" : "border-line text-navy-muted"
                 }`}
