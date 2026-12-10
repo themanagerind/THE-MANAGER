@@ -681,6 +681,7 @@ function AddFloorToHouse({
   const [floorSuffix, setFloorSuffix] = useState("");
   const [editing, setEditing] = useState(false);
   const [houseNumberDraft, setHouseNumberDraft] = useState("");
+  const [floorsAboveGround, setFloorsAboveGround] = useState("0");
   const [error, setError] = useState<string | null>(null);
 
   const housesInRow = properties
@@ -710,6 +711,34 @@ function AddFloorToHouse({
     onError: (e) => setError(apiErrorMessage(e, "Couldn't save — that number may already be in use.")),
   });
 
+  const remove = useMutation({
+    mutationFn: () => societiesApi.deleteProperty(societyId, selectedHouse!.id),
+    onSuccess: () => {
+      setHouseId("");
+      setEditing(false);
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't delete — it may already be linked to a Resident.")),
+  });
+
+  function handleDelete() {
+    if (!selectedHouse) return;
+    if (window.confirm(`Delete "${selectedHouse.house_number}"? This can't be undone.`)) {
+      remove.mutate();
+    }
+  }
+
+  const saveFloorsAboveGround = useMutation({
+    mutationFn: () => societiesApi.updatePropertyFloors(societyId, selectedHouse!.id, Number(floorsAboveGround)),
+    onSuccess: () => {
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't update floors.")),
+  });
+  const floorsAboveGroundDirty = !!selectedHouse && Number(floorsAboveGround) !== selectedHouse.floors_above_ground;
+
   function handleRowChange(id: string) {
     setRowId(id);
     setHouseId("");
@@ -717,10 +746,11 @@ function AddFloorToHouse({
     setEditing(false);
     setError(null);
   }
-  function handleHouseChange(id: string) {
+  function handleHouseChange(id: string, house: PropertyOut | undefined) {
     setHouseId(id);
     setFloorSuffix("");
     setEditing(false);
+    setFloorsAboveGround(house ? String(house.floors_above_ground) : "0");
     setError(null);
   }
 
@@ -745,7 +775,7 @@ function AddFloorToHouse({
           <label className="block text-xs text-navy-muted mb-1">House</label>
           <select
             value={houseId}
-            onChange={(e) => handleHouseChange(e.target.value)}
+            onChange={(e) => handleHouseChange(e.target.value, housesInRow.find((h) => h.id === e.target.value))}
             disabled={!rowId}
             className="w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy disabled:bg-paper"
           >
@@ -767,6 +797,27 @@ function AddFloorToHouse({
         </div>
       </div>
 
+      {houseId && (
+        <div className="flex items-center gap-1.5">
+          <label className="text-xs text-navy-muted whitespace-nowrap">Floors above ground</label>
+          <input
+            type="number"
+            min={0}
+            value={floorsAboveGround}
+            onChange={(e) => setFloorsAboveGround(e.target.value)}
+            className="w-16 px-1.5 py-1 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+          />
+          <Button
+            variant="secondary"
+            loading={saveFloorsAboveGround.isPending}
+            disabled={!floorsAboveGroundDirty}
+            onClick={() => saveFloorsAboveGround.mutate()}
+          >
+            Save
+          </Button>
+        </div>
+      )}
+
       <div className="flex items-center gap-3">
         <Button
           variant="secondary"
@@ -783,6 +834,16 @@ function AddFloorToHouse({
             className="text-xs text-navy-muted hover:text-navy underline"
           >
             Edit &quot;{selectedHouse?.house_number}&quot;
+          </button>
+        )}
+        {houseId && (
+          <button
+            type="button"
+            onClick={handleDelete}
+            disabled={remove.isPending}
+            className="text-xs text-navy-muted hover:text-danger underline"
+          >
+            Delete
           </button>
         )}
       </div>
