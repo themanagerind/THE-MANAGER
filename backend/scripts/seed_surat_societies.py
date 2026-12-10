@@ -192,6 +192,7 @@ async def seed(
                     city=CITY,
                     state=STATE,
                     pincode=pincode,
+                    structure_type=HouseType.FLAT,
                 ),
             )
 

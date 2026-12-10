@@ -143,7 +143,7 @@ async def test_societies_me_returns_own_society_name(client: AsyncClient, db_ses
     headers = auth_headers(guard.id, society.id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
     resp = await client.get("/api/v1/societies/me", headers=headers)
     assert resp.status_code == 200
-    assert resp.json() == {"id": str(society.id), "name": "Avatar Test Society"}
+    assert resp.json() == {"id": str(society.id), "name": "Avatar Test Society", "structure_type": "FLAT"}
 
 
 async def test_societies_me_404_for_platform_owner(client: AsyncClient, db_session: AsyncSession):

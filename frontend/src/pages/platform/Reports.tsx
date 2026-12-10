@@ -51,6 +51,7 @@ export function PlatformReports() {
             columns={[
               { header: "Society", render: (r) => <span className="font-medium">{r.name}</span> },
               { header: "City", render: (r) => r.city ?? "—" },
+              { header: "Structure", render: (r) => (r.structure_type === "BUNGALOW" ? "Bungalow" : "Flats") },
               { header: "Status", render: (r) => <Badge status={r.status}>{r.status}</Badge> },
               { header: "Flats", render: (r) => r.total_flats },
               { header: "Houses", render: (r) => r.total_houses },

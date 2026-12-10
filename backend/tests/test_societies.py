@@ -85,7 +85,10 @@ async def test_society_can_still_toggle_active_and_suspended(
 
 
 def _create_society_body(name: str, **overrides) -> dict:
-    body = {"name": name, "address": "1 Main Rd", "city": "Pune", "state": "MH", "pincode": "411001"}
+    body = {
+        "name": name, "address": "1 Main Rd", "city": "Pune", "state": "MH", "pincode": "411001",
+        "structure_type": "FLAT",
+    }
     body.update(overrides)
     return body
 
@@ -374,9 +377,15 @@ async def test_non_platform_owner_cannot_add_society_location(
     assert resp.status_code == 403
 
 
-async def test_platform_owner_can_rename_and_retype_an_unused_location(
+async def test_platform_owner_can_rename_a_location(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
+    """Society.structure_type (fixed per society — two_societies_with_admins'
+    societies default to FLAT, model-level) means WING<->ROW retyping is
+    never allowed any more regardless of whether the location is in use
+    (see test_platform_owner_cannot_retype_a_location_wrong_structure_type
+    below) — only the rename-without-retype half of the old combined test
+    still applies, so this test now covers that alone."""
     society_id = two_societies_with_admins["a"]["society_id"]
     owner = await _seed_platform_owner(db_session, "9700000021")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
@@ -388,7 +397,6 @@ async def test_platform_owner_can_rename_and_retype_an_unused_location(
     )
     location_id = resp.json()["id"]
 
-    # Renaming is always fine.
     resp = await client.patch(
         f"/api/v1/societies/{society_id}/locations/{location_id}",
         json={"name": "Wing A1", "location_type": "WING"},
@@ -397,16 +405,33 @@ async def test_platform_owner_can_rename_and_retype_an_unused_location(
     assert resp.status_code == 200
     assert resp.json()["name"] == "Wing A1"
 
-    # No Property points at it yet, so WING -> ROW is fine too.
+
+async def test_platform_owner_cannot_retype_a_location_wrong_structure_type(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Even an unused location can't retype WING<->ROW any more — the
+    society's own structure_type (FLAT here, two_societies_with_admins'
+    model-level default) fixes it, regardless of whether any Property
+    already points at it (test_platform_owner_cannot_retype_a_location_
+    already_in_use below covers the in-use case separately, which this
+    new rule now makes redundant with this one, but both still pass)."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    owner = await _seed_platform_owner(db_session, "9700000049")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/locations",
+        json={"name": "Wing A", "location_type": "WING"},
+        headers=headers,
+    )
+    location_id = resp.json()["id"]
+
     resp = await client.patch(
         f"/api/v1/societies/{society_id}/locations/{location_id}",
         json={"name": "Row A1", "location_type": "ROW"},
         headers=headers,
     )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["name"] == "Row A1"
-    assert body["location_type"] == "ROW"
+    assert resp.status_code == 400
 
 
 async def test_platform_owner_cannot_retype_a_location_already_in_use(
@@ -414,7 +439,12 @@ async def test_platform_owner_cannot_retype_a_location_already_in_use(
 ):
     """A Wing already holding FLATs can't silently become a Row — nothing
     in the DB would catch existing properties ending up under the wrong
-    location_type."""
+    location_type. In practice the society's own structure_type (FLAT
+    here) now rejects this before the in-use check even runs (400, not
+    409 — see test_platform_owner_cannot_retype_a_location_wrong_
+    structure_type for that same rejection on a location nothing uses
+    yet), so this is no longer reachable through the in-use path alone,
+    but the end result (retyping refused) still holds either way."""
     society_id = two_societies_with_admins["a"]["society_id"]
     owner = await _seed_platform_owner(db_session, "9700000022")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
@@ -431,7 +461,7 @@ async def test_platform_owner_cannot_retype_a_location_already_in_use(
         json={"name": "Tower 1", "location_type": "ROW"},
         headers=headers,
     )
-    assert resp.status_code == 409
+    assert resp.status_code == 400
 
     # Renaming without changing the type still works even while in use.
     resp = await client.patch(
@@ -480,9 +510,12 @@ async def test_platform_owner_can_delete_an_unused_location(
     owner = await _seed_platform_owner(db_session, "9700000039")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
 
+    # two_societies_with_admins' societies default to structure_type=FLAT
+    # (model-level default) — a WING here, not a ROW, is required to pass
+    # the new structure_type check; delete mechanics don't care which.
     resp = await client.post(
         f"/api/v1/societies/{society_id}/locations",
-        json={"name": "Row A", "location_type": "ROW"},
+        json={"name": "Wing A", "location_type": "WING"},
         headers=headers,
     )
     location_id = resp.json()["id"]
@@ -501,15 +534,16 @@ async def test_platform_owner_cannot_delete_a_location_still_in_use(
     owner = await _seed_platform_owner(db_session, "9700000040")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
 
+    # Same structure_type=FLAT reasoning as test_platform_owner_can_delete_an_unused_location above.
     resp = await client.post(
         f"/api/v1/societies/{society_id}/locations",
-        json={"name": "Row A", "location_type": "ROW"},
+        json={"name": "Wing A", "location_type": "WING"},
         headers=headers,
     )
     location_id = resp.json()["id"]
     await client.post(
         f"/api/v1/societies/{society_id}/properties",
-        json={"location_id": location_id, "house_number": "1", "house_type": "BUNGALOW"},
+        json={"location_id": location_id, "house_number": "1", "house_type": "FLAT", "floor_number": 1},
         headers=headers,
     )
 
@@ -669,8 +703,17 @@ async def test_platform_owner_can_generate_bungalow_structure_and_set_floors(
 ):
     """Bulk-generates rows/houses (all starting at ground-floor-only), then
     the per-house follow-up step: setting how many storeys a specific
-    house has above its (always-implied) ground floor."""
-    society_id = two_societies_with_admins["a"]["society_id"]
+    house has above its (always-implied) ground floor. Needs its own
+    dedicated society (not two_societies_with_admins, which defaults to
+    structure_type=FLAT) since generate_bungalow_structure now rejects a
+    FLAT-structured society outright."""
+    society = Society(
+        name="Bungalow Test Society", code=f"BTS-{uuid.uuid4().hex[:6]}",
+        status=SocietyStatus.ACTIVE, structure_type=HouseType.BUNGALOW,
+    )
+    db_session.add(society)
+    await db_session.commit()
+    society_id = society.id
     owner = await _seed_platform_owner(db_session, "9700000016")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
 
@@ -703,6 +746,110 @@ async def test_platform_owner_can_generate_bungalow_structure_and_set_floors(
 
     prop = (await db_session.execute(select(Property).where(Property.id == uuid.UUID(house_id)))).scalar_one()
     assert prop.floors_above_ground == 2
+
+
+async def test_create_society_rejects_locations_mismatching_structure_type(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """SocietyCreateIn._locations_match_structure_type — a ROW location
+    can't ride along with structure_type=FLAT at creation time, same rule
+    property_service.create_location enforces for a location added after
+    the fact."""
+    owner = await _seed_platform_owner(db_session, "9700000045")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        "/api/v1/societies",
+        json=_create_society_body(
+            "Mismatched Locations Society",
+            locations=[{"name": "Row A", "location_type": "ROW"}],
+        ),
+        headers=headers,
+    )
+    assert resp.status_code == 422
+
+    resp = await client.post(
+        "/api/v1/societies",
+        json=_create_society_body(
+            "Mismatched Locations Society 2", structure_type="BUNGALOW",
+            locations=[{"name": "Wing A", "location_type": "WING"}],
+        ),
+        headers=headers,
+    )
+    assert resp.status_code == 422
+
+
+async def test_add_location_rejects_type_mismatching_society_structure_type(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """property_service.create_location's structure_type check — a FLAT
+    society (two_societies_with_admins' model-level default) can only
+    ever get WING locations added, never ROW, and vice versa for a fresh
+    BUNGALOW society."""
+    flat_society_id = two_societies_with_admins["a"]["society_id"]
+    owner = await _seed_platform_owner(db_session, "9700000046")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{flat_society_id}/locations",
+        json={"name": "Row A", "location_type": "ROW"},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+
+    bungalow_society = Society(
+        name="Bungalow Add-Location Society", code=f"BAL-{uuid.uuid4().hex[:6]}",
+        status=SocietyStatus.ACTIVE, structure_type=HouseType.BUNGALOW,
+    )
+    db_session.add(bungalow_society)
+    await db_session.commit()
+
+    resp = await client.post(
+        f"/api/v1/societies/{bungalow_society.id}/locations",
+        json={"name": "Wing A", "location_type": "WING"},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+
+
+async def test_generate_bungalow_structure_rejected_for_flat_society(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """society_service.generate_bungalow_structure's own structure_type
+    check — two_societies_with_admins' societies default to FLAT."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    owner = await _seed_platform_owner(db_session, "9700000047")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/structure/bungalows",
+        json={"row_count": 1, "houses_per_row": 1},
+        headers=headers,
+    )
+    assert resp.status_code == 409
+
+
+async def test_generate_flats_structure_rejected_for_bungalow_society(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """society_service.generate_flats_structure's own structure_type
+    check — the inverse of test_generate_bungalow_structure_rejected_
+    for_flat_society above."""
+    society = Society(
+        name="Flats-Rejected Society", code=f"FRS-{uuid.uuid4().hex[:6]}",
+        status=SocietyStatus.ACTIVE, structure_type=HouseType.BUNGALOW,
+    )
+    db_session.add(society)
+    await db_session.commit()
+    owner = await _seed_platform_owner(db_session, "9700000048")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{society.id}/structure/flats",
+        json={"wings": [{"floor_count": 1, "flats_per_floor": 1}]},
+        headers=headers,
+    )
+    assert resp.status_code == 409
 
 
 async def test_floors_above_ground_rejected_for_flat_house(
@@ -779,7 +926,16 @@ async def test_non_platform_owner_cannot_generate_structure(
 async def test_platform_owner_can_list_society_properties(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
-    society_id = two_societies_with_admins["a"]["society_id"]
+    """Needs its own dedicated BUNGALOW-structured society (not
+    two_societies_with_admins, which defaults to FLAT) since this test
+    exercises generate_bungalow_structure, now rejected on a FLAT society."""
+    society = Society(
+        name="List Properties Society", code=f"LPS-{uuid.uuid4().hex[:6]}",
+        status=SocietyStatus.ACTIVE, structure_type=HouseType.BUNGALOW,
+    )
+    db_session.add(society)
+    await db_session.commit()
+    society_id = society.id
     owner = await _seed_platform_owner(db_session, "9700000020")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
 
@@ -833,7 +989,19 @@ async def test_platform_owner_can_add_a_property_with_a_custom_house_number(
 async def test_add_society_property_rejects_house_type_location_type_mismatch(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
-    society_id = two_societies_with_admins["a"]["society_id"]
+    """Needs a dedicated BUNGALOW-structured society (not
+    two_societies_with_admins, which defaults to FLAT) — a ROW location
+    can't be created in a FLAT society at all any more (that's the
+    structure_type check this test isn't about), so a BUNGALOW society is
+    the only way to get a real ROW location to then mismatch a FLAT
+    property against."""
+    society = Society(
+        name="Mismatch Test Society", code=f"MTS-{uuid.uuid4().hex[:6]}",
+        status=SocietyStatus.ACTIVE, structure_type=HouseType.BUNGALOW,
+    )
+    db_session.add(society)
+    await db_session.commit()
+    society_id = society.id
     owner = await _seed_platform_owner(db_session, "9700000034")
     headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
 
@@ -1011,7 +1179,7 @@ async def test_society_lookup_by_code_is_public_and_scoped_to_active(
 
     resp = await client.get(f"/api/v1/societies/lookup/{code}")
     assert resp.status_code == 200
-    assert resp.json() == {"id": society_id, "name": "Lakeview Society"}
+    assert resp.json() == {"id": society_id, "name": "Lakeview Society", "structure_type": "FLAT"}
 
     resp = await client.get("/api/v1/societies/lookup/SOC-DOES-NOT-EXIST")
     assert resp.status_code == 404

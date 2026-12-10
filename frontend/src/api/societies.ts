@@ -14,6 +14,9 @@ export interface SocietyOut {
   latitude: number | null;
   longitude: number | null;
   created_at: string;
+  /** Fixed at creation, never editable after — see SocietyCreateInput's
+   * own comment for why. */
+  structure_type: HouseType;
   /** User-requested: whether this society's Admin can add/edit Wings/
    * Rows/Flats themselves — a Platform Owner toggle, defaults true. */
   admin_can_manage_properties: boolean;
@@ -34,6 +37,7 @@ export interface SocietyLocationOut {
 export interface SocietyLookupOut {
   id: string;
   name: string;
+  structure_type: HouseType;
 }
 
 export interface SocietySearchResultOut {
@@ -48,10 +52,16 @@ export interface SocietyCreateInput {
   city: string;
   state: string;
   pincode: string;
+  /** Required — a society is Flats-structured (Wings/Flats) or
+   * Bungalow-structured (Rows/Houses), never both, and this can't be
+   * changed after creation (changing it would orphan whatever Wings/
+   * Rows/Flats/Houses already exist) — `code` is never sent either; the
+   * backend auto-generates a guaranteed-unique one. */
+  structure_type: HouseType;
   /** Optional, along with latitude/longitude below — a Platform Owner
    * can add Wings/Rows right at creation, or leave this empty and let
-   * the Admin add them later from the Properties page. `code` is never
-   * sent — the backend auto-generates a guaranteed-unique one. */
+   * the Admin add them later from the Properties page. Every entry's
+   * location_type must match structure_type (backend rejects otherwise). */
   locations?: { name: string; location_type: LocationType }[];
   /** GPS pin — optional, but both-or-neither (backend rejects a lone
    * coordinate). */
@@ -66,6 +76,7 @@ export interface SocietyReportOut {
   status: SocietyStatus;
   city: string | null;
   state: string | null;
+  structure_type: HouseType;
   total_flats: number;
   total_houses: number;
   total_properties: number;

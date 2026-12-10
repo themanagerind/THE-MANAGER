@@ -16,7 +16,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import HouseType, LocationType
-from app.models.identity import Property, PropertyResident, SocietyLocation
+from app.models.identity import Property, PropertyResident, Society, SocietyLocation
 from app.schemas.property import (
     PropertyCreateIn,
     PropertyOut,
@@ -36,9 +36,27 @@ EXPECTED_LOCATION_TYPE = {
 }
 
 
+async def _assert_location_type_matches_structure(db: AsyncSession, society_id: uuid.UUID, location_type: LocationType) -> None:
+    """Shared by create_location/update_location — a society fixed as
+    Flats-structured at creation only ever gets Wings, Bungalow-structured
+    only ever gets Rows (Society.structure_type, SocietyCreateIn's own
+    docstring explains why this can't change after creation)."""
+    structure_type = (
+        await db.execute(select(Society.structure_type).where(Society.id == society_id))
+    ).scalar_one()
+    expected = EXPECTED_LOCATION_TYPE[structure_type]
+    if location_type != expected:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"This society is {structure_type.value}-structured — only "
+            f"{expected.value} locations are allowed, not {location_type.value}.",
+        )
+
+
 async def create_location(
     db: AsyncSession, society_id: uuid.UUID, body: SocietyLocationCreateIn
 ) -> SocietyLocation:
+    await _assert_location_type_matches_structure(db, society_id, body.location_type)
     location = SocietyLocation(
         society_id=society_id, name=body.name, location_type=body.location_type
     )
@@ -77,6 +95,13 @@ async def update_location(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Location not found in this society")
 
     if body.location_type != location.location_type:
+        # Society.structure_type fixes every location in this society to
+        # one type for good — a retype attempt always disagrees with it
+        # (there's no state where flipping WING<->ROW could ever satisfy
+        # a society that only ever has one or the other), so this always
+        # raises for a real type change; still checked explicitly (rather
+        # than relying on the in-use check below) so the error says why.
+        await _assert_location_type_matches_structure(db, society_id, body.location_type)
         in_use = (
             await db.execute(
                 select(func.count()).select_from(Property).where(Property.location_id == location_id)

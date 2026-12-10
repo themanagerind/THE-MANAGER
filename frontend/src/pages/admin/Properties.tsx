@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { locationsApi, propertyAdminApi, type SocietyLocationOut } from "@/api/societies";
+import { locationsApi, propertyAdminApi, societiesApi, type SocietyLocationOut } from "@/api/societies";
 import { propertiesApi, type PropertyOut } from "@/api/properties";
 import { residentsApi } from "@/api/residents";
 import { useAuth } from "@/auth/AuthContext";
@@ -17,6 +17,15 @@ export function AdminProperties() {
   const [addingLocation, setAddingLocation] = useState(false);
   const [addingProperty, setAddingProperty] = useState(false);
   const [linkingSelfTo, setLinkingSelfTo] = useState<PropertyOut | null>(null);
+
+  // This Admin's own society — structure_type (fixed at creation, never
+  // editable) decides whether Wings/Flats or Rows/Houses are the only
+  // valid choice below; never both.
+  const societyQuery = useQuery({
+    queryKey: ["admin", "society", "me"],
+    queryFn: () => societiesApi.me().then((r) => r.data),
+  });
+  const structureType = societyQuery.data?.structure_type;
 
   const locationsQuery = useQuery({
     queryKey: ["admin", "locations"],
@@ -95,8 +104,9 @@ export function AdminProperties() {
         )}
       </section>
 
-      {addingLocation && (
+      {addingLocation && structureType && (
         <AddLocationModal
+          structureType={structureType}
           onClose={() => setAddingLocation(false)}
           onSuccess={() => {
             setAddingLocation(false);
@@ -105,9 +115,10 @@ export function AdminProperties() {
         />
       )}
 
-      {addingProperty && (
+      {addingProperty && structureType && (
         <AddPropertyModal
           locations={locationsQuery.data ?? []}
+          structureType={structureType}
           onClose={() => setAddingProperty(false)}
           onSuccess={() => {
             setAddingProperty(false);
@@ -183,37 +194,30 @@ function LinkSelfModal({ property, onClose }: { property: PropertyOut; onClose: 
   );
 }
 
-function AddLocationModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
+function AddLocationModal({
+  structureType, onClose, onSuccess,
+}: { structureType: HouseType; onClose: () => void; onSuccess: () => void }) {
   const [name, setName] = useState("");
-  const [locationType, setLocationType] = useState<LocationType>("WING");
   const [error, setError] = useState<string | null>(null);
+  // Fixed by the society's own structure_type (set once at creation,
+  // never editable) — no Wing/Row choice here, the backend would reject
+  // a mismatched one anyway.
+  const isBungalow = structureType === "BUNGALOW";
+  const locationType: LocationType = isBungalow ? "ROW" : "WING";
 
   const create = useMutation({
     mutationFn: () => locationsApi.create(name, locationType),
     onSuccess,
-    onError: (e) => setError(apiErrorMessage(e, "Could not create wing/row.")),
+    onError: (e) => setError(apiErrorMessage(e, `Could not create ${isBungalow ? "row" : "wing"}.`)),
   });
 
   return (
-    <Modal open onClose={onClose} title="Add wing/row">
+    <Modal open onClose={onClose} title={`Add ${isBungalow ? "row" : "wing"}`}>
       <div className="space-y-4">
-        <div>
-          <label className="block text-sm text-navy-muted mb-1">Type</label>
-          <div className="flex gap-2">
-            {(["WING", "ROW"] as LocationType[]).map((opt) => (
-              <button
-                key={opt}
-                onClick={() => setLocationType(opt)}
-                className={`px-3 py-1.5 rounded text-sm border ${
-                  locationType === opt ? "bg-navy text-white border-navy" : "border-line text-navy-muted"
-                }`}
-              >
-                {opt === "WING" ? "Wing" : "Row"}
-              </button>
-            ))}
-          </div>
-        </div>
-        <Input label="Name" value={name} onChange={(e) => setName(e.target.value)} placeholder="e.g. Wing A" />
+        <Input
+          label="Name" value={name} onChange={(e) => setName(e.target.value)}
+          placeholder={isBungalow ? "e.g. Row A" : "e.g. Wing A"}
+        />
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex gap-2 justify-end pt-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
@@ -225,9 +229,11 @@ function AddLocationModal({ onClose, onSuccess }: { onClose: () => void; onSucce
 }
 
 function AddPropertyModal({
-  locations, onClose, onSuccess,
-}: { locations: SocietyLocationOut[]; onClose: () => void; onSuccess: () => void }) {
-  const [houseType, setHouseType] = useState<HouseType>("FLAT");
+  locations, structureType, onClose, onSuccess,
+}: { locations: SocietyLocationOut[]; structureType: HouseType; onClose: () => void; onSuccess: () => void }) {
+  // Fixed by the society's own structure_type — a society only ever has
+  // one house_type going forward (the backend would reject the other).
+  const houseType = structureType;
   const [locationId, setLocationId] = useState("");
   const [houseNumber, setHouseNumber] = useState("");
   const [floorNumber, setFloorNumber] = useState("");
@@ -261,23 +267,6 @@ function AddPropertyModal({
   return (
     <Modal open onClose={onClose} title="Add property">
       <div className="space-y-4">
-        <div>
-          <label className="block text-sm text-navy-muted mb-1">Type</label>
-          <div className="flex gap-2">
-            {(["FLAT", "BUNGALOW"] as HouseType[]).map((opt) => (
-              <button
-                key={opt}
-                onClick={() => { setHouseType(opt); setLocationId(""); }}
-                className={`px-3 py-1.5 rounded text-sm border ${
-                  houseType === opt ? "bg-navy text-white border-navy" : "border-line text-navy-muted"
-                }`}
-              >
-                {opt === "FLAT" ? "Flat" : "Bungalow"}
-              </button>
-            ))}
-          </div>
-        </div>
-
         <div>
           <label className="block text-sm text-navy-muted mb-1">
             {houseType === "FLAT" ? "Wing" : "Row"}

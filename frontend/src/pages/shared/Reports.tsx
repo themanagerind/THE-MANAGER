@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { reportsApi, type ManagerPerformanceOut, type ComplaintForRatingOut } from "@/api/reports";
+import { societiesApi } from "@/api/societies";
 import { complaintsApi } from "@/api/complaints";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Table } from "@/components/Table";
@@ -43,10 +44,25 @@ export function ReportsPage({
     queryFn: () => reportsApi.walletSummary().then((r) => r.data),
     enabled: showWalletSection,
   });
+  // User-requested: a society's Structure (Flats/Bungalow, fixed at
+  // creation) wasn't visible anywhere on this page — it's a one-line
+  // fact about which society these reports belong to, not a fetch worth
+  // its own loading/error UI if it's briefly unavailable.
+  const societyQuery = useQuery({
+    queryKey: ["reports", "society-me"],
+    queryFn: () => societiesApi.me().then((r) => r.data),
+  });
 
   return (
     <div className="space-y-8">
-      <h1 className="text-xl font-semibold text-navy">Reports</h1>
+      <div>
+        <h1 className="text-xl font-semibold text-navy">Reports</h1>
+        {societyQuery.data && (
+          <p className="text-xs text-navy-muted mt-1">
+            {societyQuery.data.name} — {societyQuery.data.structure_type === "BUNGALOW" ? "Bungalow" : "Flats"}
+          </p>
+        )}
+      </div>
 
       <section className="space-y-3">
         <h2 className="text-sm font-medium text-navy-muted">Monthly Maintenance</h2>

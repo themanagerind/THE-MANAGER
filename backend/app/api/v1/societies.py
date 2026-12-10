@@ -44,7 +44,7 @@ async def lookup(code: str, db: Annotated[AsyncSession, Depends(get_db)]) -> Soc
     society = await society_service.lookup_society_by_code(db, code)
     if society is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Society not found")
-    return SocietyLookupOut(id=society.id, name=society.name)
+    return SocietyLookupOut(id=society.id, name=society.name, structure_type=society.structure_type)
 
 
 @router.get("/search", response_model=list[SocietySearchResultOut])
@@ -76,7 +76,7 @@ async def my_society(
     if current.society_id is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No society for this account")
     society = await society_service.get_society(db, current.society_id)
-    return SocietyLookupOut(id=society.id, name=society.name)
+    return SocietyLookupOut(id=society.id, name=society.name, structure_type=society.structure_type)
 
 
 @router.get("/{society_id}/properties/public", response_model=list[PropertyOut])
@@ -139,6 +139,7 @@ async def list_reports(
             status=r["society"].status,
             city=r["society"].city,
             state=r["society"].state,
+            structure_type=r["society"].structure_type,
             total_flats=r["total_flats"],
             total_houses=r["total_houses"],
             total_properties=r["total_flats"] + r["total_houses"],
