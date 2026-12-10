@@ -370,7 +370,7 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
         <div className="border-t border-line pt-3">
           <div className="flex items-center justify-between mb-2">
             <label className="block text-sm text-navy-muted">Wings/Rows (optional)</label>
-            <Button variant="secondary" onClick={addLocationRow}>Add location</Button>
+            <Button variant="secondary" onClick={addLocationRow}>Add Wing/Row</Button>
           </div>
           {locations.length === 0 && (
             <p className="text-xs text-navy-muted">
