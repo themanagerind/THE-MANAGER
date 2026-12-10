@@ -41,6 +41,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { labelKey: "complaints", path: "/subadmin/complaints", icon: "complaint" },
     { labelKey: "proposals", path: "/subadmin/proposals", icon: "proposal" },
     { labelKey: "expenseApproval", path: "/subadmin/expense-bills", icon: "expense" },
+    { labelKey: "notices", path: "/subadmin/notices", icon: "notice" },
     { labelKey: "reports", path: "/subadmin/reports", icon: "report" },
   ],
   MANAGER: [

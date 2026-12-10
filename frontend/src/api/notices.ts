@@ -7,6 +7,7 @@ export interface NoticeOut {
   content: string;
   created_by: string;
   created_at: string;
+  image_key: string | null;
 }
 
 export interface Page<T> {
@@ -18,5 +19,7 @@ export interface Page<T> {
 
 export const noticesApi = {
   list: (skip = 0, limit = 20) => apiClient.get<Page<NoticeOut>>("/notices", { params: { skip, limit } }),
-  create: (title: string, content: string) => apiClient.post<NoticeOut>("/notices", { title, content }),
+  create: (title: string, content: string, image_key?: string) =>
+    apiClient.post<NoticeOut>("/notices", { title, content, image_key: image_key ?? null }),
+  imageUrl: (id: string) => `/notices/${id}/image`,
 };

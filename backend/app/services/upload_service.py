@@ -271,6 +271,62 @@ def resolve_expense_bill_image_path(storage_key: str) -> Path:
     return candidate
 
 
+def _notice_image_rate_key(uploaded_by: uuid.UUID) -> str:
+    return f"notice_image_upload:rate:{uploaded_by}"
+
+
+async def save_notice_image(file: UploadFile, uploaded_by: uuid.UUID) -> str:
+    """Validates the file is actually a JPEG or PNG (by signature) and
+    within the size limit, saves it to disk, and returns a storage key to
+    pass back as NoticeCreateIn.image_key — NOT a fetchable URL. Same
+    shape as save_expense_bill_image above."""
+    r = get_redis()
+    attempts = await r.incr(_notice_image_rate_key(uploaded_by))
+    if attempts == 1:
+        await r.expire(_notice_image_rate_key(uploaded_by), _UPLOAD_RATE_WINDOW_SECONDS)
+    if attempts > _MAX_UPLOADS_PER_HOUR:
+        raise HTTPException(
+            status.HTTP_429_TOO_MANY_REQUESTS, "Too many uploads — try again in an hour"
+        )
+
+    contents = await file.read()
+    if len(contents) > _MAX_UPLOAD_BYTES:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            f"File too large — max {_MAX_UPLOAD_BYTES // (1024 * 1024)} MB",
+        )
+    if len(contents) == 0:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Empty file")
+
+    detected = _detect_image_type(contents)
+    if detected is None:
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST,
+            "Only JPEG or PNG images are accepted as a notice poster/photo",
+        )
+    _content_type, ext = detected
+
+    notice_image_dir = Path(settings.upload_dir) / "notice_images"
+    notice_image_dir.mkdir(parents=True, exist_ok=True)
+
+    filename = f"{uuid.uuid4()}{ext}"
+    (notice_image_dir / filename).write_bytes(contents)
+
+    return f"notice_images/{filename}"
+
+
+def resolve_notice_image_path(storage_key: str) -> Path:
+    """Same path-traversal-safe resolution as resolve_expense_bill_image_path,
+    scoped to notice image storage keys."""
+    base = Path(settings.upload_dir).resolve()
+    candidate = (base / storage_key).resolve()
+    if base not in candidate.parents and candidate != base:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notice image not found")
+    if not candidate.is_file():
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Notice image not found")
+    return candidate
+
+
 # --- Visitor photos (user-requested) — Guard's live in-app camera
 # capture at entry / walk-in request time. Same local-disk pattern as
 # payment proofs, smaller cap since it's a single still frame. ---

@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 186 endpoints across 24 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 188 endpoints across 24 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -103,6 +103,7 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 |---|---|---|
 | GET | `/api/v1/notices` | List All |
 | POST | `/api/v1/notices` | Create |
+| GET | `/api/v1/notices/{notice_id}/image` | Get Notice Image |
 
 ## notifications
 
@@ -269,6 +270,7 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | Method | Path | Summary |
 |---|---|---|
 | POST | `/api/v1/uploads/expense-bill-image` | Upload Expense Bill Image |
+| POST | `/api/v1/uploads/notice-image` | Upload Notice Image |
 | POST | `/api/v1/uploads/payment-proof` | Upload Payment Proof |
 
 ## users

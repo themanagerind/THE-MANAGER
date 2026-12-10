@@ -369,6 +369,11 @@ class Notice(Base, UUIDPKMixin, TimestampMixin):
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
+    # User-requested: an optional poster/photo attached to a notice —
+    # a storage key (like ExpenseBill.bill_image_key), never a public URL;
+    # served only via GET /notices/{id}/image, same auth as the notice
+    # itself.
+    image_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 
 class Amenity(Base, UUIDPKMixin, TimestampMixin):
