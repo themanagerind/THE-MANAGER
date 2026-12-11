@@ -6,7 +6,7 @@ import { complaintsApi } from "@/api/complaints";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
-import { ResidentReportSwitches, SocietyReports } from "@/pages/shared/SocietyReports";
+import { PdfButton, ResidentReportSwitches, SocietyReports } from "@/pages/shared/SocietyReports";
 
 const ALL_REPORTS = {
   show_maintenance_summary: true, show_outstanding: true, show_expenses: true,
@@ -90,9 +90,12 @@ export function ReportsPage({
       {societyReports === "admin" && <ResidentReportSwitches />}
 
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-navy-muted">
-          {isResident ? "Monthly Maintenance — your house" : "Monthly Maintenance"}
-        </h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-navy-muted">
+            {isResident ? "Monthly Maintenance — your house" : "Monthly Maintenance"}
+          </h2>
+          {societyReports === "admin" && <PdfButton report="maintenance-summary" />}
+        </div>
         {maintenanceQuery.isLoading && <Loader />}
         {maintenanceQuery.isError && (
           <ErrorState message="Couldn't load the maintenance report." onRetry={() => maintenanceQuery.refetch()} />
@@ -113,12 +116,15 @@ export function ReportsPage({
       </section>
 
       {societyReports && visible && (
-        <SocietyReports visible={visible} includeSummary={isResident} />
+        <SocietyReports visible={visible} includeSummary={isResident} allowPdf={societyReports === "admin"} />
       )}
 
       {showManager && (
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-navy-muted">Manager Performance</h2>
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-medium text-navy-muted">Manager Performance</h2>
+          {societyReports === "admin" && <PdfButton report="manager-performance" />}
+        </div>
         {managerQuery.isLoading && <Loader />}
         {managerQuery.isError && (
           <ErrorState message="Couldn't load Manager performance." onRetry={() => managerQuery.refetch()} />

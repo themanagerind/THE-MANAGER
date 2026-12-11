@@ -167,3 +167,41 @@ async def test_month_filter(client: AsyncClient, db_session: AsyncSession, two_s
     assert resp.json() == {"month": old, "entries": [], "total": 0.0}
     resp = await client.get("/api/v1/reports/society/expenses?month=2026-13", headers=s["resident"])
     assert resp.status_code == 422
+
+
+async def test_only_the_admin_can_download_pdf(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: PDF download is Admin-only — a Resident gets 403 even
+    for reports they can see on screen."""
+    s = await _setup(db_session, two_societies_with_admins)
+
+    resp = await client.get("/api/v1/reports/society/export.pdf", headers=s["admin"])
+    assert resp.status_code == 200
+    assert resp.headers["content-type"] == "application/pdf"
+    assert resp.headers["content-disposition"].startswith("attachment")
+    assert resp.content.startswith(b"%PDF")
+    for report in ("maintenance-summary", "outstanding", "income-balance", "expenses", "manager-performance"):
+        resp = await client.get(f"/api/v1/reports/society/export.pdf?report={report}", headers=s["admin"])
+        assert resp.status_code == 200 and resp.content.startswith(b"%PDF"), report
+
+    for report in ("all", "outstanding"):
+        resp = await client.get(f"/api/v1/reports/society/export.pdf?report={report}", headers=s["resident"])
+        assert resp.status_code == 403
+
+
+async def test_pdf_download_validates_input_and_is_rate_limited(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    from app.api.v1 import reports as reports_module
+
+    s = await _setup(db_session, two_societies_with_admins)
+    resp = await client.get("/api/v1/reports/society/export.pdf?report=wallet", headers=s["admin"])
+    assert resp.status_code == 422
+
+    monkeypatch.setattr(reports_module, "_PDF_MAX_PER_HOUR", 2)
+    codes = [
+        (await client.get("/api/v1/reports/society/export.pdf?report=expenses", headers=s["admin"])).status_code
+        for _ in range(3)
+    ]
+    assert codes == [200, 200, 429]

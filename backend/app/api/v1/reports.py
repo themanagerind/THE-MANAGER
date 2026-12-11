@@ -4,10 +4,11 @@ import uuid
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
-from fastapi.responses import FileResponse
+from fastapi.responses import FileResponse, Response
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
+from app.core.rate_limit import enforce_rate_limit
 from app.core.security import CurrentUser, require_role
 from app.models.enums import Role
 from app.schemas.account_entry import BalanceSummaryOut
@@ -26,6 +27,7 @@ from app.schemas.report import (
 from app.schemas.wallet import ResidentWalletBalanceOut, WalletSummaryOut
 from app.services import (
     account_entry_service,
+    report_pdf_service,
     report_service,
     society_report_service,
     upload_service,
@@ -125,6 +127,32 @@ async def society_expense_bill(
     await society_report_service.require_visible(db, current.society_id, current.active_role, "show_expenses")
     key = await society_report_service.expense_entry_bill_key(db, current.society_id, entry_id)
     return FileResponse(upload_service.resolve_expense_bill_image_path(key))
+
+
+_PDF_MAX_PER_HOUR = 30
+_PDF_REPORT_PATTERN = "^(all|" + "|".join(report_pdf_service.PDF_REPORTS) + ")$"
+
+
+@router.get("/society/export.pdf")
+async def society_reports_pdf(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
+    report: Annotated[str, Query(pattern=_PDF_REPORT_PATTERN)] = "all",
+    month: Annotated[str | None, Query(pattern=_MONTH_PATTERN)] = None,
+) -> Response:
+    """Admin only (user-requested: nobody else may download reports): one
+    society report, or "all" of them, as a PDF. Rate-limited — building a
+    PDF is the heaviest request this API serves."""
+    await enforce_rate_limit(
+        f"report_pdf:rate:{current.user_id}", _PDF_MAX_PER_HOUR, 3600,
+        "Too many PDF downloads — try again in an hour",
+    )
+    pdf = await report_pdf_service.build_pdf(db, current.society_id, current.active_role, report, month)
+    filename = f"society-report-{report}-{month or 'current'}.pdf"
+    return Response(
+        content=pdf, media_type="application/pdf",
+        headers={"Content-Disposition": f'attachment; filename="{filename}"'},
+    )
 
 
 @router.get("/society/income-balance", response_model=IncomeBalanceOut)

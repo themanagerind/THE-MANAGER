@@ -141,6 +141,9 @@ export interface IncomeBalanceOut {
   income_entries: SocietyEntryOut[];
 }
 
+export type SocietyPdfReport =
+  | "all" | "maintenance-summary" | "outstanding" | "income-balance" | "expenses" | "manager-performance";
+
 export const reportsApi = {
   residentVisibility: () => apiClient.get<ResidentReportSettingsOut>("/reports/resident-visibility"),
   /** Admin only. */
@@ -152,6 +155,9 @@ export const reportsApi = {
     apiClient.get<MonthEntriesOut>("/reports/society/expenses", { params: { month } }),
   societyIncomeBalance: (month: string) =>
     apiClient.get<IncomeBalanceOut>("/reports/society/income-balance", { params: { month } }),
+  /** Admin only — PDF of one society report, or "all" of them (server-built). */
+  societyReportPdf: (report: SocietyPdfReport, month?: string) =>
+    apiClient.get<Blob>("/reports/society/export.pdf", { params: { report, month }, responseType: "blob" }),
   /** Fetched as a blob (needs the auth header) and opened in a new tab. */
   expenseBillFile: (entryId: string) =>
     apiClient.get<Blob>(`/reports/society/expenses/${entryId}/bill`, { responseType: "blob" }),

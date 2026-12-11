@@ -5,6 +5,7 @@ import {
   type OutstandingHouseOut,
   type ResidentReportSettings,
   type SocietyEntryOut,
+  type SocietyPdfReport,
 } from "@/api/reports";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Table } from "@/components/Table";
@@ -31,22 +32,59 @@ function Tile({ label, value }: { label: string; value: string | number }) {
   );
 }
 
-function Section({ title, children }: { title: string; children: React.ReactNode }) {
+/** Downloads a server-built PDF (user-requested; Admin only — the backend
+ * refuses anyone else, so only the Admin's page renders this). Fetched as a blob since
+ * the request needs the auth header, then saved via a temporary link. */
+export function PdfButton({
+  report, month, label = "Download PDF",
+}: { report: SocietyPdfReport; month?: string; label?: string }) {
+  const [error, setError] = useState<string | null>(null);
+  const download = useMutation({
+    mutationFn: () => reportsApi.societyReportPdf(report, month).then((r) => r.data),
+    onSuccess: (blob) => {
+      setError(null);
+      const url = URL.createObjectURL(blob);
+      const link = document.createElement("a");
+      link.href = url;
+      link.download = `society-report-${report}${month ? `-${month}` : ""}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(url), 60_000);
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't download the PDF.")),
+  });
+  return (
+    <div className="flex flex-col items-end">
+      <Button variant="secondary" className="!px-3 !py-1 text-xs" loading={download.isPending} onClick={() => download.mutate()}>
+        {label}
+      </Button>
+      {error && <p className="text-xs text-danger mt-1">{error}</p>}
+    </div>
+  );
+}
+
+function Section({
+  title, children, pdf,
+}: { title: string; children: React.ReactNode; pdf?: { report: SocietyPdfReport; month?: string } }) {
   return (
     <section className="space-y-3">
-      <h2 className="text-sm font-medium text-navy-muted">{title}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium text-navy-muted">{title}</h2>
+        {pdf && <PdfButton report={pdf.report} month={pdf.month} />}
+      </div>
       {children}
     </section>
   );
 }
 
-function SocietyMaintenanceSummary() {
+function SocietyMaintenanceSummary({ allowPdf }: { allowPdf: boolean }) {
   const q = useQuery({
     queryKey: ["reports", "society", "maintenance-summary"],
     queryFn: () => reportsApi.societyMaintenanceSummary().then((r) => r.data),
   });
   return (
-    <Section title="Society — Monthly Maintenance">
+    <Section title="Society — Monthly Maintenance" pdf={allowPdf ? { report: "maintenance-summary" } : undefined}>
       {q.isLoading && <Loader />}
       {q.isError && <ErrorState message="Couldn't load the society maintenance report." onRetry={() => q.refetch()} />}
       {q.data && (
@@ -69,7 +107,7 @@ function placeOf(h: OutstandingHouseOut): string {
   return kind && !h.location_name.toLowerCase().startsWith(kind.toLowerCase()) ? `${kind} ${h.location_name}` : h.location_name;
 }
 
-function SocietyOutstanding() {
+function SocietyOutstanding({ allowPdf }: { allowPdf: boolean }) {
   const q = useQuery({
     queryKey: ["reports", "society", "outstanding"],
     queryFn: () => reportsApi.societyOutstanding().then((r) => r.data),
@@ -83,7 +121,7 @@ function SocietyOutstanding() {
   const unitWord = q.data?.houses[0]?.location_type === "WING" ? "Flat" : "House";
 
   return (
-    <Section title="Society — Flat/House-wise outstanding">
+    <Section title="Society — Flat/House-wise outstanding" pdf={allowPdf ? { report: "outstanding" } : undefined}>
       {q.isLoading && <Loader />}
       {q.isError && <ErrorState message="Couldn't load the outstanding report." onRetry={() => q.refetch()} />}
       {q.data && q.data.houses_count === 0 && (
@@ -160,13 +198,13 @@ function entryColumns(withBill: boolean) {
   ];
 }
 
-function SocietyIncomeBalance({ month }: { month: string }) {
+function SocietyIncomeBalance({ month, allowPdf }: { month: string; allowPdf: boolean }) {
   const q = useQuery({
     queryKey: ["reports", "society", "income-balance", month],
     queryFn: () => reportsApi.societyIncomeBalance(month).then((r) => r.data),
   });
   return (
-    <Section title="Society — Income & balance">
+    <Section title="Society — Income & balance" pdf={allowPdf ? { report: "income-balance", month } : undefined}>
       {q.isLoading && <Loader />}
       {q.isError && <ErrorState message="Couldn't load income and balance." onRetry={() => q.refetch()} />}
       {q.data && (
@@ -189,13 +227,13 @@ function SocietyIncomeBalance({ month }: { month: string }) {
   );
 }
 
-function SocietyExpenses({ month }: { month: string }) {
+function SocietyExpenses({ month, allowPdf }: { month: string; allowPdf: boolean }) {
   const q = useQuery({
     queryKey: ["reports", "society", "expenses", month],
     queryFn: () => reportsApi.societyExpenses(month).then((r) => r.data),
   });
   return (
-    <Section title="Society — Expenses">
+    <Section title="Society — Expenses" pdf={allowPdf ? { report: "expenses", month } : undefined}>
       {q.isLoading && <Loader />}
       {q.isError && <ErrorState message="Couldn't load expenses." onRetry={() => q.refetch()} />}
       {q.data && (
@@ -215,10 +253,11 @@ function SocietyExpenses({ month }: { month: string }) {
 /** Society-wide financial reports (user-requested). `visible` says which
  * to show — for a Resident, the Admin's switches; for the Admin, all.
  * `includeSummary` is off for the Admin, whose own Monthly Maintenance
- * section above is already society-wide. */
+ * section above is already society-wide. `allowPdf` (Admin only) adds the
+ * PDF download buttons. */
 export function SocietyReports({
-  visible, includeSummary,
-}: { visible: ResidentReportSettings; includeSummary: boolean }) {
+  visible, includeSummary, allowPdf,
+}: { visible: ResidentReportSettings; includeSummary: boolean; allowPdf: boolean }) {
   const [month, setMonth] = useState(thisMonth());
   const showMonthly = visible.show_income_balance || visible.show_expenses;
   const anything = (includeSummary && visible.show_maintenance_summary) || visible.show_outstanding || showMonthly;
@@ -226,8 +265,14 @@ export function SocietyReports({
 
   return (
     <div className="space-y-8">
-      {includeSummary && visible.show_maintenance_summary && <SocietyMaintenanceSummary />}
-      {visible.show_outstanding && <SocietyOutstanding />}
+      {allowPdf && (
+        <div className="flex items-center justify-between gap-2 rounded border border-line bg-white p-3">
+          <p className="text-sm text-navy-muted">All society reports in one PDF (income &amp; expenses for the month below).</p>
+          <PdfButton report="all" month={month} label="Download all (PDF)" />
+        </div>
+      )}
+      {includeSummary && visible.show_maintenance_summary && <SocietyMaintenanceSummary allowPdf={allowPdf} />}
+      {visible.show_outstanding && <SocietyOutstanding allowPdf={allowPdf} />}
       {showMonthly && (
         <div className="space-y-1">
           <label htmlFor="report-month" className="block text-sm text-navy-muted">Month for income &amp; expenses</label>
@@ -241,8 +286,8 @@ export function SocietyReports({
           />
         </div>
       )}
-      {visible.show_income_balance && <SocietyIncomeBalance month={month} />}
-      {visible.show_expenses && <SocietyExpenses month={month} />}
+      {visible.show_income_balance && <SocietyIncomeBalance month={month} allowPdf={allowPdf} />}
+      {visible.show_expenses && <SocietyExpenses month={month} allowPdf={allowPdf} />}
     </div>
   );
 }
