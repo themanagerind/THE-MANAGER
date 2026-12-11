@@ -10,7 +10,7 @@ import { apiErrorMessage, Loader, ErrorState } from "@/components/States";
 const POLL_INTERVAL_MS = 3000;
 
 const STATUS_COPY: Record<WalkInRequestOut["status"], string> = {
-  PENDING: "Waiting for the Resident to respond…",
+  PENDING: "Waiting for the Resident to respond (up to 3 minutes)…",
   ALLOWED: "Allowed — the visitor can go in.",
   DENIED: "Denied by the Resident.",
   EXPIRED: "No response — try calling the flat directly.",
@@ -20,7 +20,7 @@ const STATUS_COPY: Record<WalkInRequestOut["status"], string> = {
  * pre-approval — name + flat number + an optional live-camera photo.
  * If the flat's Resident(s) require pre-approved visitors only, every
  * active Resident on that flat gets a repeated Allow/Deny push (backend
- * resends every ~15s for up to ~75s) and this polls the same request so
+ * resends every ~15s for up to 3 minutes) and this polls the same request so
  * the Guard's own screen reflects the outcome without needing a push of
  * its own. Otherwise (the flat allows all visitors — the default) the
  * backend has already let them in by the time this request resolves,

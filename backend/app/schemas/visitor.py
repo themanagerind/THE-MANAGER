@@ -69,6 +69,10 @@ class WalkInRequestOut(BaseModel):
     status: WalkInRequestStatus
     created_at: datetime
     has_photo: bool = False
+    visitor_mobile: str | None = None
+    # When a still-PENDING request stops ringing and becomes EXPIRED.
+    expires_at: datetime | None = None
+    resolved_at: datetime | None = None
 
 
 class FlatLookupOut(BaseModel):

@@ -1,14 +1,92 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { visitorsApi, type GuardVisitorOut } from "@/api/visitors";
+import { visitorsApi, WALK_IN_STATUS_LABEL, type GuardVisitorOut, type WalkInRequestOut } from "@/api/visitors";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { WalkInVisitorModal } from "@/components/WalkInVisitorModal";
 import { MarkEntryModal } from "@/components/MarkEntryModal";
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
+import type { WalkInRequestStatus } from "@/types/enums";
 
 const QUERY_KEY = ["guard", "visitors"];
+const HISTORY_KEY = ["walk-ins", "history"];
+
+/** Badge colour for each walk-in outcome (reuses Badge's status tones). */
+const WALK_IN_TONE: Record<WalkInRequestStatus, string> = {
+  PENDING: "PENDING",
+  ALLOWED: "APPROVED",
+  DENIED: "REJECTED",
+  EXPIRED: "CANCELLED",
+};
+
+/** Every walk-in at this gate with its outcome — user-requested: only
+ * allowed walk-ins become Visitors (the table above), so denied and
+ * unanswered ones used to leave no record once the walk-in popup closed.
+ * Refreshes every 5s while one is still waiting, else every 30s. */
+function WalkInHistory() {
+  const [limit, setLimit] = useState(20);
+  const historyQuery = useQuery({
+    queryKey: [...HISTORY_KEY, limit],
+    queryFn: () => visitorsApi.walkInHistory(0, limit).then((r) => r.data),
+    refetchInterval: (query) =>
+      query.state.data?.items.some((w) => w.status === "PENDING") ? 5_000 : 30_000,
+  });
+  const page = historyQuery.data;
+
+  return (
+    <section className="space-y-2">
+      <h2 className="text-lg font-semibold text-navy">Walk-in history</h2>
+      {historyQuery.isLoading && <Loader />}
+      {historyQuery.isError && (
+        <ErrorState message="Couldn't load walk-in history." onRetry={() => historyQuery.refetch()} />
+      )}
+      {page && page.items.length === 0 && (
+        <EmptyState title="No walk-ins yet" description="Every walk-in visitor you log shows up here with its outcome." />
+      )}
+      {page && page.items.length > 0 && (
+        <Table<WalkInRequestOut>
+          keyFor={(w) => w.id}
+          columns={[
+            { header: "House", render: (w) => <span className="font-medium">{w.property_house_number}</span> },
+            { header: "Visitor", render: (w) => w.visitor_name },
+            {
+              header: "Status",
+              render: (w) => <Badge status={WALK_IN_TONE[w.status]}>{WALK_IN_STATUS_LABEL[w.status]}</Badge>,
+            },
+            {
+              header: "Time",
+              render: (w) =>
+                new Date(w.created_at).toLocaleString("en-IN", {
+                  day: "numeric", month: "short", hour: "2-digit", minute: "2-digit",
+                }),
+            },
+            { header: "Mobile", render: (w) => w.visitor_mobile ?? "—" },
+            {
+              header: "Photo",
+              render: (w) =>
+                w.has_photo ? (
+                  <AuthenticatedImage
+                    src={visitorsApi.walkInPhotoUrl(w.id)}
+                    alt={w.visitor_name}
+                    className="w-10 h-10 rounded object-cover border border-line"
+                    fallback={<span>—</span>}
+                  />
+                ) : (
+                  "—"
+                ),
+            },
+          ]}
+          rows={page.items}
+        />
+      )}
+      {page && page.total > page.items.length && limit < 100 && (
+        <Button variant="secondary" onClick={() => setLimit((l) => Math.min(l + 20, 100))}>Show more</Button>
+      )}
+    </section>
+  );
+}
 
 /** Security Guard's gate view — Section 21 data boundary: only what's
  * needed to let someone in/out (house number, visitor name/mobile, visit
@@ -53,6 +131,7 @@ export function GuardVisitors() {
         onClose={() => {
           setWalkInOpen(false);
           void queryClient.invalidateQueries({ queryKey: QUERY_KEY });
+          void queryClient.invalidateQueries({ queryKey: HISTORY_KEY });
         }}
       />
 
@@ -115,6 +194,8 @@ export function GuardVisitors() {
           rows={sorted}
         />
       )}
+
+      <WalkInHistory />
     </div>
   );
 }
