@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import VisitorApprovalType, VisitorStatus, WalkInRequestStatus
+from app.models.enums import HouseType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 
 
 class VisitorPreApproveIn(BaseModel):
@@ -78,6 +78,27 @@ class FlatLookupOut(BaseModel):
     property_id: uuid.UUID
     house_number: str
     requires_pre_approval_warning: bool
+
+
+class GuardFlatOut(BaseModel):
+    """One row of the Guard's walk-in flat/house-number dropdown — see
+    GuardFlatListOut."""
+
+    property_id: uuid.UUID
+    house_number: str
+    requires_pre_approval_warning: bool
+
+
+class GuardFlatListOut(BaseModel):
+    """User-requested: the Guard's walk-in flow picks a flat from a
+    dropdown (labeled by the society's own structure — "Flat number" for
+    a FLAT society, "House number" for a BUNGALOW one) instead of
+    free-typing a house number. Each flat's visitor rule is already
+    computed here (see visitor_service.list_flats_for_guard) so
+    selecting one shows the rule immediately — no second lookup."""
+
+    structure_type: HouseType
+    flats: list[GuardFlatOut]
 
 
 class WalkInRespondIn(BaseModel):

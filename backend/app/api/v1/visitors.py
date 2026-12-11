@@ -14,6 +14,8 @@ from app.models.identity import PropertyResident
 from app.schemas.pagination import Page, Pagination, pagination_params
 from app.schemas.visitor import (
     FlatLookupOut,
+    GuardFlatListOut,
+    GuardFlatOut,
     GuardVisitorOut,
     VisitorLogOut,
     VisitorOut,
@@ -205,6 +207,25 @@ async def get_visitor_log_photo(
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No photo for this visit")
     path = upload_service.resolve_visitor_photo_path(log.photo_key)
     return FileResponse(path)
+
+
+@router.get("/guard-flats", response_model=GuardFlatListOut)
+async def guard_list_flats(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
+) -> GuardFlatListOut:
+    """User-requested: the walk-in form's flat/house-number field is a
+    dropdown sourced from this instead of free-typed text, labeled by the
+    society's own structure_type. Each flat's visitor rule comes back
+    already computed, so selecting one shows the rule immediately."""
+    structure_type, flats = await visitor_service.list_flats_for_guard(db, current.society_id)
+    return GuardFlatListOut(
+        structure_type=structure_type,
+        flats=[
+            GuardFlatOut(property_id=pid, house_number=house_number, requires_pre_approval_warning=warning)
+            for pid, house_number, warning in flats
+        ],
+    )
 
 
 @router.get("/flat-lookup", response_model=FlatLookupOut)

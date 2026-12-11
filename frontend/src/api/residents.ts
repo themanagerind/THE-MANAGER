@@ -115,9 +115,9 @@ export const residentsApi = {
       owner_contact_name: ownerContactName, owner_contact_mobile: ownerContactMobile,
     }),
   /** Resident-only, on their own active link (Owner or Tenant alike) —
-   * "only let in visitors I've pre-approved". Shows a warning to the
-   * Guard at flat-lookup time (visitorsApi.flatLookup); doesn't change
-   * the walk-in Allow/Deny flow itself. */
+   * "only let in visitors I've pre-approved". This is the real rule
+   * behind the Guard's walk-in flow now (visitorsApi.guardFlats shows it
+   * per flat, createWalkIn enforces it) — see visitor_service.py. */
   updateVisitorPreference: (linkId: string, requiresPreApprovedVisitorsOnly: boolean) =>
     apiClient.patch<PropertyResidentOut>(`/residents/property-links/${linkId}/visitor-preference`, {
       requires_pre_approved_visitors_only: requiresPreApprovedVisitorsOnly,

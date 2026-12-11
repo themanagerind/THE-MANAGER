@@ -2,11 +2,12 @@
 import asyncio
 import hashlib
 import hmac
+import re
 import uuid
 from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +15,8 @@ from app.core.background import spawn_background
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal
 from app.core.rate_limit import enforce_rate_limit
-from app.models.enums import NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
-from app.models.identity import Property, PropertyResident
+from app.models.enums import HouseType, NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
+from app.models.identity import Property, PropertyResident, Society
 from app.models.notifications import ResidentNotification
 from app.models.operations import Visitor, VisitorLog, VisitorWalkInRequest
 from app.services import notification_service, push_service
@@ -322,6 +323,56 @@ async def lookup_flat_for_guard(
         )
     ).scalar_one_or_none() is not None
     return prop, warning
+
+
+def _natural_sort_key(value: str) -> list:
+    """Same reasoning/shape as property_service._natural_sort_key — kept
+    as its own tiny copy rather than importing a private helper across
+    service modules: splits 'B2-10' into ['b2-', 10, ''] so '...-2' sorts
+    before '...-10' (a plain string sort would do the opposite)."""
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", value)]
+
+
+async def list_flats_for_guard(
+    db: AsyncSession, society_id: uuid.UUID
+) -> tuple[HouseType, list[tuple[uuid.UUID, str, bool]]]:
+    """User-requested: the Guard picks a flat from a dropdown instead of
+    free-typing a house number — this is that dropdown's source. Returns
+    the society's structure_type (so the frontend can label it "Flat
+    number" or "House number") and every ACTIVE property with its
+    visitor rule already computed (same True/False lookup_flat_for_guard
+    does, just for every flat at once) so selecting one shows the rule
+    immediately with no second round trip. Section 21 data boundary —
+    just (property_id, house_number, rule), nothing else."""
+    society = await db.get(Society, society_id)
+    if society is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Society not found")
+
+    # Same scalar-subquery shape as property_service.list_properties's
+    # "occupied" column — a correlated per-row count rather than EXISTS,
+    # to match this codebase's existing pattern for this kind of query.
+    requires_approval_count = (
+        select(func.count())
+        .select_from(PropertyResident)
+        .where(
+            PropertyResident.property_id == Property.id,
+            PropertyResident.is_active.is_(True),
+            PropertyResident.requires_pre_approved_visitors_only.is_(True),
+        )
+        .correlate(Property)
+        .scalar_subquery()
+    )
+    rows = (
+        await db.execute(
+            select(Property.id, Property.house_number, (requires_approval_count > 0))
+            .where(Property.society_id == society_id, Property.status == "ACTIVE")
+        )
+    ).all()
+    flats = sorted(
+        [(pid, house_number, bool(requires_warning)) for pid, house_number, requires_warning in rows],
+        key=lambda e: _natural_sort_key(e[1]),
+    )
+    return society.structure_type, flats
 
 
 async def _attach_entered_visitor(

@@ -200,3 +200,85 @@ async def test_resident_cannot_call_guard_flat_lookup(client: AsyncClient, db_se
         headers=_resident_headers(seeded["resident"].id, seeded["society"].id),
     )
     assert resp.status_code == 403
+
+
+async def test_guard_list_flats_shows_structure_type_and_default_rule(client: AsyncClient, db_session: AsyncSession):
+    """User-requested: the Guard's walk-in form now picks a flat from a
+    dropdown (GET /visitors/guard-flats) instead of free-typing a house
+    number — this is that dropdown's source."""
+    seeded = await _seed(db_session)
+    resp = await client.get(
+        "/api/v1/visitors/guard-flats",
+        headers=_guard_headers(seeded["guard"].id, seeded["society"].id),
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["structure_type"] == "FLAT"
+    assert len(body["flats"]) == 1
+    flat = body["flats"][0]
+    assert flat["property_id"] == str(seeded["prop"].id)
+    assert flat["house_number"] == seeded["prop"].house_number
+    assert flat["requires_pre_approval_warning"] is False
+
+
+async def test_guard_list_flats_shows_bungalow_structure_type(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed(db_session)
+    seeded["society"].structure_type = HouseType.BUNGALOW
+    await db_session.commit()
+
+    resp = await client.get(
+        "/api/v1/visitors/guard-flats",
+        headers=_guard_headers(seeded["guard"].id, seeded["society"].id),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["structure_type"] == "BUNGALOW"
+
+
+async def test_guard_list_flats_reflects_pre_approval_opt_in(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed(db_session)
+    await client.patch(
+        f"/api/v1/residents/property-links/{seeded['link'].id}/visitor-preference",
+        json={"requires_pre_approved_visitors_only": True},
+        headers=_resident_headers(seeded["resident"].id, seeded["society"].id),
+    )
+    resp = await client.get(
+        "/api/v1/visitors/guard-flats",
+        headers=_guard_headers(seeded["guard"].id, seeded["society"].id),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["flats"][0]["requires_pre_approval_warning"] is True
+
+
+async def test_guard_list_flats_excludes_inactive_properties(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed(db_session)
+    seeded["prop"].status = "INACTIVE"
+    await db_session.commit()
+
+    resp = await client.get(
+        "/api/v1/visitors/guard-flats",
+        headers=_guard_headers(seeded["guard"].id, seeded["society"].id),
+    )
+    assert resp.status_code == 200
+    assert resp.json()["flats"] == []
+
+
+async def test_guard_list_flats_is_society_scoped(client: AsyncClient, db_session: AsyncSession):
+    seeded_a = await _seed(db_session)
+    seeded_b = await _seed(db_session)
+    resp = await client.get(
+        "/api/v1/visitors/guard-flats",
+        headers=_guard_headers(seeded_a["guard"].id, seeded_a["society"].id),
+    )
+    assert resp.status_code == 200
+    house_numbers = {f["house_number"] for f in resp.json()["flats"]}
+    assert seeded_a["prop"].house_number in house_numbers
+    assert seeded_b["prop"].house_number not in house_numbers
+
+
+async def test_resident_cannot_call_guard_list_flats(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed(db_session)
+    resp = await client.get(
+        "/api/v1/visitors/guard-flats",
+        headers=_resident_headers(seeded["resident"].id, seeded["society"].id),
+    )
+    assert resp.status_code == 403

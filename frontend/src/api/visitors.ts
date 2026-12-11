@@ -1,6 +1,6 @@
 import { apiClient } from "@/api/client";
 import { enqueue } from "@/api/offlineQueue";
-import type { VisitorApprovalType, VisitorStatus, WalkInRequestStatus } from "@/types/enums";
+import type { HouseType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus } from "@/types/enums";
 
 export interface VisitorOut {
   id: string;
@@ -74,12 +74,21 @@ export interface WalkInRequestOut {
   has_photo: boolean;
 }
 
-/** Guard-side live check while typing a flat number — Section 21 data
- * boundary: no resident name/mobile/other PII, just a yes/no warning. */
-export interface FlatLookupOut {
+/** One dropdown option for the Guard's walk-in form — see GuardFlatListOut. */
+export interface GuardFlatOut {
   property_id: string;
   house_number: string;
   requires_pre_approval_warning: boolean;
+}
+
+/** User-requested: the walk-in form's house/flat-number field is a
+ * dropdown sourced from this, not free-typed text. structure_type says
+ * whether to label it "Flat number" (FLAT) or "House number" (BUNGALOW);
+ * each flat's visitor rule is already computed, so picking one shows the
+ * rule immediately with no further lookup. */
+export interface GuardFlatListOut {
+  structure_type: HouseType;
+  flats: GuardFlatOut[];
 }
 
 /** Best-effort — resolves with undefined (never rejects) if geolocation
@@ -165,14 +174,10 @@ export const visitorsApi = {
   },
   /** Guard's gate dashboard polls this — no push to the Guard side. */
   pollWalkIn: (requestId: string) => apiClient.get<WalkInRequestOut>(`/visitors/walk-in/${requestId}`),
-  /** User-requested: live check while the Guard types a flat number for
-   * a walk-in — surfaces a warning if that flat's Resident has opted
-   * into "only pre-approved visitors". Doesn't block anything; the
-   * Guard still proceeds to createWalkIn as normal either way. Rejects
-   * (404) for a house number that doesn't exist in this society — caller
-   * should treat that as "no warning", not surface it as an error. */
-  flatLookup: (houseNumber: string) =>
-    apiClient.get<FlatLookupOut>("/visitors/flat-lookup", { params: { house_number: houseNumber } }),
+  /** User-requested: source for the walk-in form's house/flat-number
+   * dropdown (replaces free-typing a house number), with each flat's
+   * visitor rule already computed. */
+  guardFlats: () => apiClient.get<GuardFlatListOut>("/visitors/guard-flats"),
   walkInPhotoUrl: (requestId: string) => `/visitors/walk-in/${requestId}/photo`,
   /** Logged-in fallback — used by the in-app notification list if the
    * Resident never saw (or already dismissed) the push. */
