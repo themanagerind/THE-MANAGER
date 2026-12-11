@@ -521,9 +521,16 @@ function UnitsStep({
         entries.filter((_, i) => results[i].status === "fulfilled").map((e) => e.index)
       );
       setUnitNumbers((prev) => prev.map((v, i) => (succeededIndexes.has(i) ? "" : v)));
+      const duplicates = entries
+        .filter((_, i) => results[i].status === "rejected")
+        .map((e) => properties.find((p) => p.house_number === `${unitPrefix}${e.suffix}`))
+        .filter((p): p is PropertyOut => !!p)
+        .map((p) => (p.floor_number != null ? `${p.house_number} (already on Floor ${p.floor_number})` : `${p.house_number} (already exists)`));
       setError(
-        `${entries.length - failedCount} of ${entries.length} unit(s) saved — ${failedCount} failed ` +
-          `(likely a duplicate number). Fix and retry those below.`
+        `${entries.length - failedCount} of ${entries.length} unit(s) saved — ${failedCount} failed. ` +
+          (duplicates.length > 0
+            ? `${duplicates.join(", ")} — use Edit on that floor to move it here instead of adding it again.`
+            : "Likely a duplicate number — fix and retry those below.")
       );
     }
   }
