@@ -62,6 +62,7 @@ export const navByRole: Record<Role, NavItem[]> = {
     { labelKey: "amenities", path: "/resident/amenities", icon: "amenity" },
     { labelKey: "proposals", path: "/resident/proposals", icon: "proposal" },
     { labelKey: "reports", path: "/resident/reports", icon: "report" },
+    { labelKey: "administrativeTeam", path: "/resident/administrative-team", icon: "people" },
   ],
   SECURITY_GUARD: [
     { labelKey: "visitors", path: "/guard", icon: "visitor" },

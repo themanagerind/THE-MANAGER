@@ -27,7 +27,7 @@ const roleLabelKeys: Record<string, string> = {
 
 /** Roles that can upload their own photo (backend 403s everyone else on
  * POST /users/me/avatar) — shown in place of the default logo. */
-const AVATAR_ROLES = new Set(["RESIDENT", "ADMIN", "SUB_ADMIN"]);
+const AVATAR_ROLES = new Set(["RESIDENT", "ADMIN", "SUB_ADMIN", "MANAGER"]);
 
 /** Roles the language switcher is offered to (user-requested scope) —
  * Manager/Guard/Platform Owner dashboards are unaffected for now. */

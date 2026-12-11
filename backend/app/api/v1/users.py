@@ -52,10 +52,10 @@ async def update_my_profile(
 @router.post("/me/avatar", response_model=UserOut)
 async def upload_my_avatar(
     file: UploadFile,
-    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT, Role.ADMIN, Role.SUB_ADMIN))],
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT, Role.ADMIN, Role.SUB_ADMIN, Role.MANAGER))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserOut:
-    """Resident/Admin/Sub-admin self-service — replaces the sidebar's
+    """Resident/Admin/Sub-admin/Manager self-service — replaces the sidebar's
     default logo with this photo (app/layouts/AppShell.tsx). Any previous
     photo is deleted from disk once the new one is saved."""
     storage_key = await upload_service.save_user_avatar(file, current.user_id)
@@ -65,7 +65,7 @@ async def upload_my_avatar(
 
 @router.delete("/me/avatar", response_model=UserOut)
 async def delete_my_avatar(
-    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT, Role.ADMIN, Role.SUB_ADMIN))],
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT, Role.ADMIN, Role.SUB_ADMIN, Role.MANAGER))],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> UserOut:
     """Reverts the sidebar back to the default logo."""

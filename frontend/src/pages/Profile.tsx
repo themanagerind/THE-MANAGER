@@ -16,7 +16,7 @@ import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import type { RelationshipType } from "@/types/enums";
 
 /** Same roles the backend allows on POST/DELETE /users/me/avatar. */
-const AVATAR_ROLES = new Set(["RESIDENT", "ADMIN", "SUB_ADMIN"]);
+const AVATAR_ROLES = new Set(["RESIDENT", "ADMIN", "SUB_ADMIN", "MANAGER"]);
 
 const roleLabels: Record<string, string> = {
   PLATFORM_OWNER: "Platform Owner",
@@ -79,7 +79,7 @@ export function Profile() {
         ))}
       </div>
 
-      {activeRole && AVATAR_ROLES.has(activeRole) && <ProfilePhotoSection hasAvatar={profile.has_avatar} />}
+      {activeRole && AVATAR_ROLES.has(activeRole) && <ProfilePhotoSection hasAvatar={profile.has_avatar} sharedWithResidents={activeRole !== "RESIDENT"} />}
 
       <PushNotificationsSection />
 
@@ -134,13 +134,14 @@ export function Profile() {
 }
 
 /**
- * Profile photo — Resident/Admin/Sub-admin can replace the sidebar's
+ * Profile photo — Resident/Admin/Sub-admin/Manager can replace the sidebar's
  * default logo with their own photo. Backend validates it's actually a
  * JPEG/PNG (by signature) and caps size at 2 MB (see upload_service.py).
  */
-function ProfilePhotoSection({ hasAvatar }: { hasAvatar: boolean }) {
+function ProfilePhotoSection({ hasAvatar, sharedWithResidents }: { hasAvatar: boolean; sharedWithResidents: boolean }) {
   const queryClient = useQueryClient();
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const cameraInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
 
   function invalidateAfterChange() {
@@ -182,8 +183,14 @@ function ProfilePhotoSection({ hasAvatar }: { hasAvatar: boolean }) {
       )}
       <div className="flex-1 space-y-1.5">
         <p className="text-sm text-navy-muted">Shown in your sidebar in place of the app logo.</p>
+        {sharedWithResidents && (
+          <p className="text-xs text-navy-muted">
+            Optional. If you add a photo, residents of your society will see it with your name and mobile
+            number in their Administrative Team list, so they can recognise you. You can remove it any time.
+          </p>
+        )}
         {error && <p className="text-xs text-danger">{error}</p>}
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
           <input
             ref={fileInputRef}
             type="file"
@@ -191,12 +198,29 @@ function ProfilePhotoSection({ hasAvatar }: { hasAvatar: boolean }) {
             className="hidden"
             onChange={handleFileChange}
           />
+          {/* capture="user" opens the front camera on phones; desktop
+              browsers ignore it and show the normal file picker. */}
+          <input
+            ref={cameraInputRef}
+            type="file"
+            accept="image/jpeg,image/png"
+            capture="user"
+            className="hidden"
+            onChange={handleFileChange}
+          />
+          <Button
+            variant="secondary"
+            loading={upload.isPending}
+            onClick={() => cameraInputRef.current?.click()}
+          >
+            Take photo
+          </Button>
           <Button
             variant="secondary"
             loading={upload.isPending}
             onClick={() => fileInputRef.current?.click()}
           >
-            {hasAvatar ? "Change photo" : "Add photo"}
+            {hasAvatar ? "Choose from gallery" : "Add from gallery"}
           </Button>
           {hasAvatar && (
             <Button variant="secondary" loading={remove.isPending} onClick={() => remove.mutate()}>

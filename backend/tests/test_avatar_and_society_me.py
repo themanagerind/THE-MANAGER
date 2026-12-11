@@ -67,13 +67,14 @@ async def test_admin_and_subadmin_can_upload_avatar(client: AsyncClient, db_sess
     assert resp.status_code == 200
 
 
-async def test_manager_and_guard_cannot_upload_avatar(client: AsyncClient, db_session: AsyncSession):
+async def test_manager_can_but_guard_cannot_upload_avatar(client: AsyncClient, db_session: AsyncSession):
+    # Manager: optional photo shown to residents in the Administrative Team list.
     manager, society = await _seed_user(db_session, "9850000004", Role.MANAGER)
     headers = auth_headers(manager.id, society.id, Role.MANAGER, [Role.MANAGER])
     resp = await client.post(
         "/api/v1/users/me/avatar", files={"file": ("me.jpg", _FAKE_JPEG, "image/jpeg")}, headers=headers
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 200
 
     guard, society2 = await _seed_user(db_session, "9850000005", Role.SECURITY_GUARD)
     headers2 = auth_headers(guard.id, society2.id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])

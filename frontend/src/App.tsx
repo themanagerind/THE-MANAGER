@@ -22,6 +22,7 @@ import { ResidentNotices } from "@/pages/resident/Notices";
 import { ResidentAmenities } from "@/pages/resident/Amenities";
 import { ResidentProposals } from "@/pages/resident/Proposals";
 import { ResidentReports } from "@/pages/resident/Reports";
+import { ResidentAdministrativeTeam } from "@/pages/resident/AdministrativeTeam";
 import { AdminOverview } from "@/pages/admin/Overview";
 import { AdminResidents } from "@/pages/admin/Residents";
 import { AdminResign } from "@/pages/admin/Resign";
@@ -145,6 +146,7 @@ export function App() {
             <Route path="/resident/amenities" element={<ResidentAmenities />} />
             <Route path="/resident/proposals" element={<ResidentProposals />} />
             <Route path="/resident/reports" element={<ResidentReports />} />
+            <Route path="/resident/administrative-team" element={<ResidentAdministrativeTeam />} />
           </Route>
 
           <Route element={<ProtectedRoute allow={["SECURITY_GUARD"]} />}>
