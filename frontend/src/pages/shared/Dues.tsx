@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { paymentsApi, type MaintenanceDueOut, type PaymentOut } from "@/api/payments";
 import { propertiesApi } from "@/api/properties";
+import { locationsApi } from "@/api/societies";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { Badge } from "@/components/Badge";
@@ -55,6 +56,32 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
     propertiesQuery.data?.find((p) => p.id === propertyId)?.house_number ?? "—";
   const isVacant = (propertyId: string) =>
     propertiesQuery.data?.find((p) => p.id === propertyId)?.is_occupied === false;
+
+  // User-requested: "All maintenance dues" used to list every property in
+  // the society at once, which reads as an overwhelming wall for anything
+  // but a tiny society. A dropdown now narrows it to one Wing/Row at a
+  // time — same "default to one, switch via dropdown" shape already used
+  // for StructureDiagram, rather than a "show everything" toggle.
+  const locationsQuery = useQuery({
+    queryKey: ["dues", "locations"],
+    queryFn: () => locationsApi.list().then((r) => r.data),
+  });
+  const sortedLocations = [...(locationsQuery.data ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+  );
+  const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null);
+  const appliedDefaultLocationRef = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultLocationRef.current || sortedLocations.length === 0) return;
+    setSelectedLocationId(sortedLocations[0].id);
+    appliedDefaultLocationRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationsQuery.data]);
+  const locationIdFor = (propertyId: string) =>
+    propertiesQuery.data?.find((p) => p.id === propertyId)?.location_id;
+  const visibleDues = (duesQuery.data ?? []).filter(
+    (d) => !selectedLocationId || locationIdFor(d.property_id) === selectedLocationId
+  );
 
   const approve = useMutation({
     mutationFn: (id: string) => paymentsApi.approve(id),
@@ -110,7 +137,24 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
         {duesQuery.isLoading && <Loader />}
         {duesQuery.isError && <ErrorState message="Couldn't load dues." onRetry={() => duesQuery.refetch()} />}
         {duesQuery.data && duesQuery.data.length === 0 && <EmptyState title="No bills generated yet" />}
-        {duesQuery.data && duesQuery.data.length > 0 && (
+        {duesQuery.data && duesQuery.data.length > 0 && sortedLocations.length > 0 && (
+          <div className="max-w-xs">
+            <label className="block text-xs text-navy-muted mb-1">Wing / Row</label>
+            <select
+              value={selectedLocationId ?? ""}
+              onChange={(e) => setSelectedLocationId(e.target.value)}
+              className="w-full px-3 py-1.5 border border-line rounded text-sm bg-white focus:border-navy"
+            >
+              {sortedLocations.map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {duesQuery.data && duesQuery.data.length > 0 && visibleDues.length === 0 && (
+          <EmptyState title="No dues for this Wing/Row" />
+        )}
+        {visibleDues.length > 0 && (
           <Table<MaintenanceDueOut>
             keyFor={(d) => d.id}
             columns={[
@@ -173,7 +217,7 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
                 ),
               },
             ]}
-            rows={duesQuery.data}
+            rows={visibleDues}
           />
         )}
       </section>
