@@ -17,9 +17,12 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
-os.environ.setdefault("DATABASE_URL", os.environ.get("TEST_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/housing_test"))
+# Assigned, not setdefault: the session fixture below drop_all()s whatever
+# DATABASE_URL points at, so an inherited one (a shell that exported the dev
+# or a real DB's URL) must never be used — only TEST_DATABASE_URL or the default.
+os.environ["DATABASE_URL"] = os.environ.get("TEST_DATABASE_URL", "postgresql+asyncpg://postgres:postgres@localhost:5432/housing_test")
 os.environ.setdefault("JWT_SECRET_KEY", "test-secret-key-for-pytest-only")
-os.environ.setdefault("REDIS_URL", os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15"))
+os.environ["REDIS_URL"] = os.environ.get("TEST_REDIS_URL", "redis://localhost:6379/15")
 os.environ.setdefault("ECOM_STORE_API_KEY", "test-store-api-key-for-pytest-only")
 
 from app.core.db import Base  # noqa: E402

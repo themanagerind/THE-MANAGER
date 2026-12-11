@@ -8,7 +8,7 @@ import pytest
 
 from app.core.config import Settings
 
-# conftest.py's os.environ.setdefault already provides DATABASE_URL and
+# conftest.py already provides DATABASE_URL and
 # JWT_SECRET_KEY process-wide — Settings() picks those up automatically,
 # so tests only need to override the fields relevant to each case. Those
 # process-wide defaults are deliberately test-only values (a short secret,
