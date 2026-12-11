@@ -177,6 +177,12 @@ export function SocietyMapping() {
           </p>
           {propertiesQuery.isLoading && <Loader />}
           <StructureDiagram locations={locations} properties={propertiesQuery.data ?? []} onSelectUnit={jumpToUnit} />
+          <BulkDeleteUnits
+            societyId={societyId}
+            locations={locations}
+            properties={propertiesQuery.data ?? []}
+            onChanged={() => void queryClient.invalidateQueries({ queryKey: propertiesQueryKey })}
+          />
         </div>
       )}
     </div>
@@ -703,6 +709,142 @@ function UnitsStep({
           {error && <p className="text-sm text-danger">{error}</p>}
         </>
       )}
+    </div>
+  );
+}
+
+/** Tick several flats/houses of one Wing/Row and delete them together.
+ * Same rules as deleting one at a time: a flat goes immediately; a
+ * Bungalow house goes through the Admin (and scoped Sub-admin) approval,
+ * or immediately when the society has no Admin yet; anything with a bill,
+ * Resident or payment attached is refused and reported back. */
+function BulkDeleteUnits({
+  societyId, locations, properties, onChanged,
+}: {
+  societyId: string;
+  locations: SocietyLocationOut[];
+  properties: PropertyOut[];
+  onChanged: () => void;
+}) {
+  const [locationId, setLocationId] = useState("");
+  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [progress, setProgress] = useState<string | null>(null);
+  const [result, setResult] = useState<string | null>(null);
+
+  const location = locations.find((l) => l.id === locationId);
+  const isWing = location?.location_type === "WING";
+  const units = properties
+    .filter((p) => p.location_id === locationId)
+    .sort(
+      (a, b) =>
+        (a.floor_number ?? 0) - (b.floor_number ?? 0) ||
+        a.house_number.localeCompare(b.house_number, undefined, { numeric: true, sensitivity: "base" })
+    );
+  const numberOf = (id: string | null) => properties.find((p) => p.id === id)?.house_number ?? "";
+  const allSelected = units.length > 0 && units.every((u) => selected.has(u.id));
+  const kind = isWing ? "flat" : "house";
+
+  function toggle(id: string) {
+    setSelected((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  async function deleteSelected() {
+    const chosen = units.filter((u) => selected.has(u.id));
+    const message = isWing
+      ? `Delete ${chosen.length} flat(s)? This can't be undone.`
+      : `Delete ${chosen.length} house(s)? If this society has an Admin, they're only removed once the Admin ` +
+        `(and the Row's Sub-admin, if any) approves; with no Admin yet they're deleted right away.`;
+    if (!window.confirm(message)) return;
+
+    // Merged-in houses first, so their main house isn't still referenced
+    // when its own turn comes.
+    const ordered = [...chosen].sort((a, b) => Number(!!b.merged_into_id) - Number(!!a.merged_into_id));
+    const deleted: string[] = [];
+    const requested: string[] = [];
+    const failed: string[] = [];
+    let firstError: string | null = null;
+    setResult(null);
+    for (const [i, unit] of ordered.entries()) {
+      setProgress(`Deleting ${i + 1} of ${ordered.length}…`);
+      try {
+        if (isWing) {
+          await societiesApi.deleteProperty(societyId, unit.id);
+          deleted.push(unit.house_number);
+        } else {
+          const r = await societiesApi.requestPropertyDeletion(societyId, unit.id);
+          (r.data.status === "APPROVED" ? deleted : requested).push(unit.house_number);
+        }
+      } catch (e) {
+        failed.push(unit.house_number);
+        firstError ??= apiErrorMessage(e, "Couldn't delete it.");
+      }
+    }
+    setProgress(null);
+    setSelected(new Set());
+    onChanged();
+    setResult(
+      [
+        deleted.length > 0 && `${deleted.length} deleted.`,
+        requested.length > 0 && `${requested.length} sent to the Admin for approval: ${requested.join(", ")}.`,
+        failed.length > 0 && `${failed.length} not deleted (${failed.join(", ")}) — ${firstError}`,
+      ]
+        .filter(Boolean)
+        .join(" ")
+    );
+  }
+
+  return (
+    <div className="space-y-2 border border-line rounded p-3 bg-paper max-w-xl">
+      <p className="text-sm font-medium text-navy">Delete several flats/houses</p>
+      <select
+        value={locationId}
+        onChange={(e) => { setLocationId(e.target.value); setSelected(new Set()); setResult(null); }}
+        className="w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+      >
+        <option value="">Select a Wing or Row</option>
+        {locations.map((l) => (
+          <option key={l.id} value={l.id}>{l.name}</option>
+        ))}
+      </select>
+      {locationId && units.length === 0 && <p className="text-xs text-navy-muted">Nothing on record here.</p>}
+      {units.length > 0 && (
+        <>
+          <label className="flex items-center gap-2 text-sm text-ink">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={() => setSelected(allSelected ? new Set() : new Set(units.map((u) => u.id)))}
+            />
+            Select all ({units.length})
+          </label>
+          <ul className="max-h-64 overflow-y-auto border border-line rounded bg-white divide-y divide-line">
+            {units.map((u) => (
+              <li key={u.id}>
+                <label className="flex items-center gap-2 px-3 py-1.5 text-sm text-ink">
+                  <input type="checkbox" checked={selected.has(u.id)} onChange={() => toggle(u.id)} />
+                  <span className="flex-1">
+                    {u.house_number}
+                    {isWing && u.floor_number != null && <span className="text-xs text-navy-muted"> · Floor {u.floor_number}</span>}
+                    {u.merged_into_id && (
+                      <span className="text-xs text-navy-muted"> · merged into {numberOf(u.merged_into_id)}</span>
+                    )}
+                  </span>
+                  {u.is_occupied && <span className="text-xs text-navy-muted">Resident linked</span>}
+                </label>
+              </li>
+            ))}
+          </ul>
+          <Button variant="danger" disabled={selected.size === 0 || !!progress} onClick={() => void deleteSelected()}>
+            {progress ?? `Delete selected ${kind}s (${selected.size})`}
+          </Button>
+        </>
+      )}
+      {result && <p className="text-xs text-navy-muted">{result}</p>}
     </div>
   );
 }

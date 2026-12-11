@@ -14,6 +14,7 @@ export function AdminResidents() {
   const [linkingResident, setLinkingResident] = useState<ResidentOut | null>(null);
   const [rejectingResident, setRejectingResident] = useState<ResidentOut | null>(null);
   const [rejectingLinkRequest, setRejectingLinkRequest] = useState<PropertyLinkRequestOut | null>(null);
+  const [housesOf, setHousesOf] = useState<ResidentOut | null>(null);
 
   const pendingQuery = useQuery({
     queryKey: ["admin", "residents", "pending"],
@@ -108,6 +109,14 @@ export function AdminResidents() {
               { header: "Name", render: (r) => r.full_name },
               { header: "Mobile", render: (r) => r.mobile },
               { header: "Email", render: (r) => r.email ?? "—" },
+              {
+                header: "",
+                render: (r) => (
+                  <div className="flex justify-end">
+                    <Button variant="secondary" onClick={() => setHousesOf(r)}>Houses</Button>
+                  </div>
+                ),
+              },
             ]}
             rows={activeResidentsQuery.data}
           />
@@ -161,6 +170,10 @@ export function AdminResidents() {
         />
       )}
 
+      {housesOf && (
+        <ResidentHousesModal resident={housesOf} propertyById={propertyById} onClose={() => setHousesOf(null)} />
+      )}
+
       {rejectingResident && (
         <RejectModal
           resident={rejectingResident}
@@ -184,6 +197,77 @@ export function AdminResidents() {
         />
       )}
     </div>
+  );
+}
+
+/** A resident's flats/houses, with Unlink for when they've moved out —
+ * the link is ended (kept as history), not erased. */
+function ResidentHousesModal({
+  resident, propertyById, onClose,
+}: { resident: ResidentOut; propertyById: Map<string, PropertyOut>; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const [error, setError] = useState<string | null>(null);
+  const linksQueryKey = ["admin", "residents", resident.id, "links"];
+  const linksQuery = useQuery({
+    queryKey: linksQueryKey,
+    queryFn: () => propertiesApi.myLinks(resident.id).then((r) => r.data),
+  });
+  const activeLinks = (linksQuery.data ?? []).filter((l) => l.is_active);
+
+  const unlink = useMutation({
+    mutationFn: (linkId: string) => residentsApi.unlinkProperty(linkId),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: linksQueryKey });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "properties"] });
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't unlink.")),
+  });
+
+  return (
+    <Modal open onClose={onClose} title={`Houses — ${resident.full_name}`}>
+      <div className="space-y-3">
+        {linksQuery.isLoading && <Loader />}
+        {linksQuery.isError && <ErrorState message="Couldn't load houses." onRetry={() => linksQuery.refetch()} />}
+        {linksQuery.data && activeLinks.length === 0 && <EmptyState title="Not linked to any flat/house" />}
+        {activeLinks.length > 0 && (
+          <ul className="space-y-2">
+            {activeLinks.map((link) => {
+              const houseNumber = propertyById.get(link.property_id)?.house_number ?? "—";
+              return (
+                <li key={link.id} className="flex items-center gap-2 px-3 py-2 border border-line rounded">
+                  <span className="flex-1 text-sm text-ink">
+                    {houseNumber}
+                    <span className="text-xs text-navy-muted">
+                      {" "}· {link.relationship_type === "OWNER" ? "Owner" : "Tenant"}
+                      {link.start_date && ` since ${new Date(link.start_date).toLocaleDateString("en-IN")}`}
+                    </span>
+                  </span>
+                  <Button
+                    variant="danger"
+                    loading={unlink.isPending && unlink.variables === link.id}
+                    onClick={() => {
+                      if (window.confirm(`Unlink ${resident.full_name} from ${houseNumber}? They'll no longer have access to it.`)) {
+                        unlink.mutate(link.id);
+                      }
+                    }}
+                  >
+                    Unlink
+                  </Button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <p className="text-xs text-navy-muted">
+          Unlinking ends the link but keeps it in the records (bills and payments stay as they are).
+        </p>
+        <div className="flex justify-end">
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+        </div>
+      </div>
+    </Modal>
   );
 }
 
