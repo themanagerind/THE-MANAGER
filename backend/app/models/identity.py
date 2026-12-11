@@ -62,10 +62,12 @@ class Society(Base, UUIDPKMixin, TimestampMixin):
     # CHECK below since a lone coordinate is meaningless.
     latitude: Mapped[float | None] = mapped_column(Float, nullable=True)
     longitude: Mapped[float | None] = mapped_column(Float, nullable=True)
-    # User-requested: Platform Owner can lock this society's Admin out of
-    # adding/editing Wings/Rows/Flats themselves (property_service.
-    # create_location/create_property check this) — defaults True so
-    # every existing society keeps today's behavior unchanged.
+    # NO LONGER USED (2026-12-11, user-requested): Admins can never add or
+    # remove Wings/Rows/Flats now — property mapping is Platform Owner only,
+    # so the Platform Owner's Allow/Block toggle and the Admin endpoints it
+    # gated were removed. The column (and the two audit columns below) are
+    # left in place rather than dropped, so no data is destroyed; drop them
+    # in a later migration if this decision sticks.
     admin_can_manage_properties: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
     # Audit fix: who/when last changed admin_can_manage_properties — a
     # security-relevant toggle previously had no record of either.

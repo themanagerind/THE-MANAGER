@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 198 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 195 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -151,13 +151,11 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | Method | Path | Summary |
 |---|---|---|
 | GET | `/api/v1/properties` | List Properties |
-| POST | `/api/v1/properties` | Create Property |
 | GET | `/api/v1/properties/delete-requests/pending` | List Pending Property Delete Requests For Admin |
 | GET | `/api/v1/properties/delete-requests/pending/mine` | List Pending Property Delete Requests For Sub Admin |
 | POST | `/api/v1/properties/delete-requests/{request_id}/decision` | Decide Property Delete Request As Admin |
 | POST | `/api/v1/properties/delete-requests/{request_id}/decision/mine` | Decide Property Delete Request As Sub Admin |
 | GET | `/api/v1/properties/locations` | List Locations |
-| POST | `/api/v1/properties/locations` | Create Location |
 | PATCH | `/api/v1/properties/{property_id}/status` | Update Property Status |
 
 ## proposals
@@ -226,7 +224,6 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | GET | `/api/v1/societies/search` | Search |
 | POST | `/api/v1/societies/signup` | Signup |
 | PATCH | `/api/v1/societies/{society_id}` | Update Profile |
-| PATCH | `/api/v1/societies/{society_id}/admin-property-mapping-permission` | Update Admin Property Mapping Permission |
 | POST | `/api/v1/societies/{society_id}/approve` | Approve |
 | GET | `/api/v1/societies/{society_id}/locations` | List Locations |
 | POST | `/api/v1/societies/{society_id}/locations` | Add Location |

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
-  locationsApi, propertyAdminApi, propertyDeleteRequestsApi, societiesApi,
+  locationsApi, propertyDeleteRequestsApi,
   type PropertyDeleteRequestOut, type SocietyLocationOut,
 } from "@/api/societies";
 import { propertiesApi, type PropertyOut } from "@/api/properties";
@@ -12,24 +12,11 @@ import { StructureDiagram } from "@/components/StructureDiagram";
 import { Table } from "@/components/Table";
 import { Modal } from "@/components/Modal";
 import { Button } from "@/components/Button";
-import { Input } from "@/components/Input";
-import type { HouseType, LocationType, RelationshipType } from "@/types/enums";
+import type { RelationshipType } from "@/types/enums";
 
 export function AdminProperties() {
-  const queryClient = useQueryClient();
   const { userId } = useAuth();
-  const [addingLocation, setAddingLocation] = useState(false);
-  const [addingProperty, setAddingProperty] = useState(false);
   const [linkingSelfTo, setLinkingSelfTo] = useState<PropertyOut | null>(null);
-
-  // This Admin's own society — structure_type (fixed at creation, never
-  // editable) decides whether Wings/Flats or Rows/Houses are the only
-  // valid choice below; never both.
-  const societyQuery = useQuery({
-    queryKey: ["admin", "society", "me"],
-    queryFn: () => societiesApi.me().then((r) => r.data),
-  });
-  const structureType = societyQuery.data?.structure_type;
 
   const locationsQuery = useQuery({
     queryKey: ["admin", "locations"],
@@ -61,11 +48,12 @@ export function AdminProperties() {
     <div className="space-y-6">
       <div className="flex items-center justify-between flex-wrap gap-2">
         <h1 className="text-xl font-semibold text-navy">Properties</h1>
-        <div className="flex gap-2">
-          <Button variant="secondary" onClick={() => setAddingLocation(true)}>Add wing/row</Button>
-          <Button onClick={() => setAddingProperty(true)}>Add property</Button>
-        </div>
       </div>
+      {/* User-requested (2026-12-11): Admins never add or remove Wings/Rows/
+          Flats — property mapping is done by the Super Admin only. */}
+      <p className="text-sm text-navy-muted">
+        Wings/Rows and flats/houses are added and changed by the Super Admin.
+      </p>
 
       <PendingDeleteRequests />
 
@@ -127,29 +115,6 @@ export function AdminProperties() {
           />
         )}
       </section>
-
-      {addingLocation && structureType && (
-        <AddLocationModal
-          structureType={structureType}
-          onClose={() => setAddingLocation(false)}
-          onSuccess={() => {
-            setAddingLocation(false);
-            void queryClient.invalidateQueries({ queryKey: ["admin", "locations"] });
-          }}
-        />
-      )}
-
-      {addingProperty && structureType && (
-        <AddPropertyModal
-          locations={locationsQuery.data ?? []}
-          structureType={structureType}
-          onClose={() => setAddingProperty(false)}
-          onSuccess={() => {
-            setAddingProperty(false);
-            void queryClient.invalidateQueries({ queryKey: ["admin", "properties"] });
-          }}
-        />
-      )}
 
       {linkingSelfTo && (
         <LinkSelfModal property={linkingSelfTo} onClose={() => setLinkingSelfTo(null)} />
@@ -296,150 +261,6 @@ function LinkSelfModal({ property, onClose }: { property: PropertyOut; onClose: 
           </div>
         </div>
       )}
-    </Modal>
-  );
-}
-
-function AddLocationModal({
-  structureType, onClose, onSuccess,
-}: { structureType: HouseType; onClose: () => void; onSuccess: () => void }) {
-  const [name, setName] = useState("");
-  const [error, setError] = useState<string | null>(null);
-  // Fixed by the society's own structure_type (set once at creation,
-  // never editable) — no Wing/Row choice here, the backend would reject
-  // a mismatched one anyway.
-  const isBungalow = structureType === "BUNGALOW";
-  const locationType: LocationType = isBungalow ? "ROW" : "WING";
-
-  const create = useMutation({
-    mutationFn: () => locationsApi.create(name, locationType),
-    onSuccess,
-    onError: (e) => setError(apiErrorMessage(e, `Could not create ${isBungalow ? "row" : "wing"}.`)),
-  });
-
-  return (
-    <Modal open onClose={onClose} title={`Add ${isBungalow ? "row" : "wing"}`}>
-      <div className="space-y-4">
-        <Input
-          label="Name" value={name} onChange={(e) => setName(e.target.value)}
-          placeholder={isBungalow ? "e.g. Row A" : "e.g. Wing A"}
-        />
-        {error && <p className="text-sm text-danger">{error}</p>}
-        <div className="flex gap-2 justify-end pt-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={create.isPending} disabled={!name.trim()} onClick={() => create.mutate()}>Create</Button>
-        </div>
-      </div>
-    </Modal>
-  );
-}
-
-function AddPropertyModal({
-  locations, structureType, onClose, onSuccess,
-}: { locations: SocietyLocationOut[]; structureType: HouseType; onClose: () => void; onSuccess: () => void }) {
-  // Fixed by the society's own structure_type — a society only ever has
-  // one house_type going forward (the backend would reject the other).
-  const houseType = structureType;
-  const [locationId, setLocationId] = useState("");
-  const [houseNumber, setHouseNumber] = useState("");
-  const [floorNumber, setFloorNumber] = useState("");
-  const [error, setError] = useState<string | null>(null);
-
-  // Section 11: FLAT properties live in a WING, BUNGALOW properties live in a ROW.
-  const filteredLocations = locations.filter((l) =>
-    houseType === "FLAT" ? l.location_type === "WING" : l.location_type === "ROW"
-  );
-
-  // User-reported: this form used to save house_number exactly as typed,
-  // with no Wing/Row prefix — unlike Platform Owner's Society Mapping
-  // flow, which always prefixes with the Wing/Row name. A flat added
-  // here could end up named "12" instead of "B1-12", breaking the
-  // numbering pattern every other flat in the society follows. Prefixing
-  // here the same way keeps both entry points consistent.
-  const selectedLocation = filteredLocations.find((l) => l.id === locationId);
-  const unitPrefix = selectedLocation ? `${selectedLocation.name}-` : "";
-
-  const create = useMutation({
-    mutationFn: () =>
-      propertyAdminApi.create(
-        locationId, `${unitPrefix}${houseNumber.trim()}`, houseType, floorNumber ? Number(floorNumber) : undefined
-      ),
-    onSuccess,
-    onError: (e) => setError(apiErrorMessage(e, "Could not create property.")),
-  });
-
-  const canSubmit = !!locationId && !!houseNumber.trim() && (houseType === "BUNGALOW" || !!floorNumber);
-
-  return (
-    <Modal open onClose={onClose} title="Add property">
-      <div className="space-y-4">
-        <div>
-          <label className="block text-sm text-navy-muted mb-1">
-            {houseType === "FLAT" ? "Wing" : "Row"}
-          </label>
-          <select
-            className="w-full px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
-            value={locationId}
-            onChange={(e) => setLocationId(e.target.value)}
-          >
-            <option value="">Select {houseType === "FLAT" ? "a wing" : "a row"}</option>
-            {filteredLocations.map((l) => (
-              <option key={l.id} value={l.id}>{l.name}</option>
-            ))}
-          </select>
-          {filteredLocations.length === 0 && (
-            <p className="text-xs text-navy-muted mt-1">
-              No {houseType === "FLAT" ? "wings" : "rows"} yet — add one first.
-            </p>
-          )}
-        </div>
-
-        <div>
-          <label className="block text-sm text-navy-muted mb-1">
-            {houseType === "FLAT" ? "Flat number" : "House number"}
-            {unitPrefix && ` — "${unitPrefix}" is added automatically, just type the rest`}
-          </label>
-          <div className="flex">
-            {unitPrefix && (
-              <span className="px-2 py-1.5 border border-r-0 border-line rounded-l text-sm text-navy-muted bg-paper whitespace-nowrap overflow-hidden text-ellipsis max-w-[45%]">
-                {unitPrefix}
-              </span>
-            )}
-            <input
-              value={houseNumber}
-              onChange={(e) => setHouseNumber(e.target.value)}
-              placeholder={houseType === "FLAT" ? "e.g. 101" : "e.g. 1"}
-              className={`flex-1 min-w-0 px-2 py-1.5 border border-line text-sm text-ink bg-white focus:border-navy ${
-                unitPrefix ? "rounded-r" : "rounded"
-              }`}
-            />
-          </div>
-        </div>
-
-        {houseType === "FLAT" && (
-          <Input
-            label="Floor number"
-            type="number"
-            value={floorNumber}
-            onChange={(e) => setFloorNumber(e.target.value)}
-          />
-        )}
-        {houseType === "BUNGALOW" && (
-          <Input
-            label="Floor number (optional)"
-            type="number"
-            value={floorNumber}
-            onChange={(e) => setFloorNumber(e.target.value)}
-          />
-        )}
-
-        {error && <p className="text-sm text-danger">{error}</p>}
-
-        <div className="flex gap-2 justify-end pt-2">
-          <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={create.isPending} disabled={!canSubmit} onClick={() => create.mutate()}>Create</Button>
-        </div>
-      </div>
     </Modal>
   );
 }

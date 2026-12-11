@@ -79,12 +79,6 @@ export function PlatformSocieties() {
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform", "societies"] }),
   });
 
-  const toggleMappingPermission = useMutation({
-    mutationFn: (society: SocietyOut) =>
-      societiesApi.updateAdminPropertyMappingPermission(society.id, !society.admin_can_manage_properties),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform", "societies"] }),
-  });
-
   const decideAdmin = useMutation({
     mutationFn: ({ id, approve }: { id: string; approve: boolean }) => adminsApi.decideApproval(id, approve),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform", "admins", "pending"] }),
@@ -115,33 +109,6 @@ export function PlatformSocieties() {
               { header: "City", render: (s) => s.city ?? "—" },
               { header: "Structure", render: (s) => (s.structure_type === "BUNGALOW" ? "Bungalow" : "Flats") },
               { header: "Status", render: (s) => <Badge status={s.status}>{s.status}</Badge> },
-              {
-                header: "Admin mapping",
-                render: (s) => (
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <Badge status={s.admin_can_manage_properties ? "ACTIVE" : "SUSPENDED"}>
-                        {s.admin_can_manage_properties ? "Allowed" : "Locked"}
-                      </Badge>
-                      <button
-                        className="text-xs text-navy underline whitespace-nowrap"
-                        disabled={toggleMappingPermission.isPending && toggleMappingPermission.variables?.id === s.id}
-                        onClick={() => toggleMappingPermission.mutate(s)}
-                      >
-                        {s.admin_can_manage_properties ? "Lock" : "Unlock"}
-                      </button>
-                    </div>
-                    {/* Audit fix: previously no record of who/when this
-                        was last changed — shown here once it's ever
-                        been touched. */}
-                    {s.admin_mapping_updated_at && (
-                      <p className="text-xs text-navy-muted mt-0.5">
-                        Last changed {new Date(s.admin_mapping_updated_at).toLocaleDateString("en-IN")}
-                      </p>
-                    )}
-                  </div>
-                ),
-              },
               {
                 header: "",
                 render: (s) => (

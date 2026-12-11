@@ -2,11 +2,10 @@
 Properties/locations endpoints.
 
 Section 6: Admin has full society access.
-Section 7: Sub-admin is scope-restricted — for now, location/property
-creation is Admin-only (Section 6 lists this as an Admin capability; Sub-admin
-capabilities in Section 7 are Residents/Payments/Complaints/notices within
-scope, NOT creating new properties/locations — so write access here stays
-Admin-only, read access is open to Admin/Sub-admin/Resident/Manager since
+Section 7: Sub-admin is scope-restricted. Creating Wings/Rows/Flats is NOT
+done here at all any more (2026-12-11, user-requested): property mapping is
+Platform Owner only, through /societies/{id}/... (society_service). Read
+access is open to Admin/Sub-admin/Resident/Manager since
 none of those roles' read scope is explicitly restricted for this
 catalog-like data (house_number/floor/type only — no financial or
 personal data), the same "visible to every Resident in the society"
@@ -24,49 +23,22 @@ never the society's account-entries/balance ledger.
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from fastapi import APIRouter, Depends
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.security import CurrentUser, require_role
 from app.models.enums import Role
 from app.schemas.property import (
-    PropertyCreateIn,
     PropertyDeleteDecisionIn,
     PropertyDeleteRequestOut,
     PropertyOut,
     PropertyStatusUpdateIn,
-    SocietyLocationCreateIn,
     SocietyLocationOut,
 )
-from app.services import property_delete_service, property_service, society_service
+from app.services import property_delete_service, property_service
 
 router = APIRouter(prefix="/properties", tags=["properties"])
-
-
-async def _assert_admin_can_manage_properties(db: AsyncSession, society_id: uuid.UUID) -> None:
-    """User-requested: Platform Owner can lock a society's Admin out of
-    adding Wings/Rows/Flats themselves (society.admin_can_manage_
-    properties) — Platform Owner's own equivalent writes go through
-    society_service's separate add_society_location/add_society_property,
-    never through here, so this never blocks them."""
-    society = await society_service.get_society(db, society_id)
-    if not society.admin_can_manage_properties:
-        raise HTTPException(
-            status.HTTP_403_FORBIDDEN,
-            "The Platform Owner has turned off property mapping for Admins on this society",
-        )
-
-
-@router.post("/locations", response_model=SocietyLocationOut)
-async def create_location(
-    body: SocietyLocationCreateIn,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
-) -> SocietyLocationOut:
-    await _assert_admin_can_manage_properties(db, current.society_id)
-    location = await property_service.create_location(db, current.society_id, body)
-    return SocietyLocationOut.model_validate(location)
 
 
 @router.get("/locations", response_model=list[SocietyLocationOut])
@@ -81,17 +53,6 @@ async def list_locations(
     names to group a Resident's or Manager's own society's properties by."""
     locations = await property_service.list_locations(db, current.society_id)
     return [SocietyLocationOut.model_validate(loc) for loc in locations]
-
-
-@router.post("", response_model=PropertyOut)
-async def create_property(
-    body: PropertyCreateIn,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
-) -> PropertyOut:
-    await _assert_admin_can_manage_properties(db, current.society_id)
-    prop = await property_service.create_property(db, current.society_id, body)
-    return PropertyOut.model_validate(prop)
 
 
 @router.get("", response_model=list[PropertyOut])
