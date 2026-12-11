@@ -20,15 +20,16 @@ export interface ComplaintOut {
   resident_name?: string | null;
 }
 
-/** "A1-05 · Row A1" style label for a complaint's house — empty parts skipped.
- * The type word is left off when the Wing/Row's own name already says it. */
+/** "House A1-05 · Row A1" / "Flat A-101 · Wing A" label for a complaint's
+ * house (user-requested: say plainly which part is the house and which the
+ * Row/Wing) — empty parts skipped. A type word is left off when the name
+ * already starts with it. */
 export function complaintPlace(c: ComplaintOut): string {
+  const withWord = (word: string, value: string | null | undefined) =>
+    value && word && !value.toLowerCase().startsWith(word.toLowerCase()) ? `${word} ${value}` : value;
   const kind = c.location_type === "ROW" ? "Row" : c.location_type === "WING" ? "Wing" : "";
-  const location =
-    c.location_name && kind && !c.location_name.toLowerCase().startsWith(kind.toLowerCase())
-      ? `${kind} ${c.location_name}`
-      : c.location_name;
-  return [c.property_house_number, location].filter(Boolean).join(" · ") || "—";
+  const unit = c.location_type === "ROW" ? "House" : c.location_type === "WING" ? "Flat" : "";
+  return [withWord(unit, c.property_house_number), withWord(kind, c.location_name)].filter(Boolean).join(" · ") || "—";
 }
 
 export interface ComplaintCreateInput {
