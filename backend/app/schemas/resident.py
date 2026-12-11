@@ -38,6 +38,9 @@ class ResidentOut(BaseModel):
     email: str | None
     status: UserStatus
     created_at: datetime
+    # Flats/houses the resident is actively linked to — filled on the Admin
+    # resident lists (GET /residents, /residents/pending); empty elsewhere.
+    house_numbers: list[str] = []
 
     model_config = {"from_attributes": True}
 

@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.db import get_db
 from app.core.security import CurrentUser, require_role
 from app.models.enums import Role, UserStatus
+from app.models.identity import User
 from app.schemas.resident import (
     AdminSelfResidentLinkIn,
     OwnerContactUpdateIn,
@@ -46,7 +47,19 @@ async def list_all(
     """Admin's resident directory (?status=ACTIVE), separate from
     list_pending below which is specifically the approval queue."""
     residents = await resident_service.list_residents(db, current.society_id, status_filter)
-    return [ResidentOut.model_validate(r) for r in residents]
+    return await _with_house_numbers(db, current.society_id, residents)
+
+
+async def _with_house_numbers(
+    db: AsyncSession, society_id: uuid.UUID, residents: list[User]
+) -> list[ResidentOut]:
+    houses = await resident_service.active_house_numbers(db, society_id, [r.id for r in residents])
+    out = []
+    for r in residents:
+        item = ResidentOut.model_validate(r)
+        item.house_numbers = houses.get(r.id, [])
+        out.append(item)
+    return out
 
 
 @router.get("/by-location/{location_id}", response_model=list[ResidentOut])
@@ -67,7 +80,7 @@ async def list_pending(
     current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
 ) -> list[ResidentOut]:
     residents = await resident_service.list_pending_residents(db, current.society_id)
-    return [ResidentOut.model_validate(r) for r in residents]
+    return await _with_house_numbers(db, current.society_id, residents)
 
 
 @router.post("/{resident_id}/approval", response_model=ResidentOut)

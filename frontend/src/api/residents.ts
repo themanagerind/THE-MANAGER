@@ -9,6 +9,9 @@ export interface ResidentOut {
   email: string | null;
   status: UserStatus;
   created_at: string;
+  /** Actively linked flat/house numbers — filled by list() and pending()
+   * (Admin's resident lists); empty from other endpoints. */
+  house_numbers: string[];
 }
 
 export interface PropertyResidentOut {
