@@ -39,6 +39,10 @@ export function Profile() {
   const [fullName, setFullName] = useState("");
   const [email, setEmail] = useState("");
   const [success, setSuccess] = useState(false);
+  // Shown when Save is pressed with nothing edited — the button used to
+  // just sit disabled, which read as "Save doesn't work" (e.g. right after
+  // adding a photo, which saves on its own).
+  const [nothingToSave, setNothingToSave] = useState(false);
 
   const profileQuery = useQuery({
     queryKey: ["profile", "me"],
@@ -87,7 +91,7 @@ export function Profile() {
         <Input
           label="Full name"
           value={fullName}
-          onChange={(e) => { setFullName(e.target.value); setSuccess(false); }}
+          onChange={(e) => { setFullName(e.target.value); setSuccess(false); setNothingToSave(false); }}
         />
         <div>
           <label className="block text-sm text-navy-muted mb-1">Mobile number</label>
@@ -102,16 +106,32 @@ export function Profile() {
           label="Email (optional)"
           type="email"
           value={email}
-          onChange={(e) => { setEmail(e.target.value); setSuccess(false); }}
+          onChange={(e) => { setEmail(e.target.value); setSuccess(false); setNothingToSave(false); }}
         />
 
         {update.isError && (
           <p className="text-sm text-danger">{apiErrorMessage(update.error, "Couldn't save your profile.")}</p>
         )}
         {success && !update.isPending && <p className="text-sm text-success">Saved.</p>}
+        {nothingToSave && (
+          <p className="text-sm text-navy-muted">
+            Nothing to save — change your name or email first. (Your photo saves on its own.)
+          </p>
+        )}
 
         <div className="flex justify-end">
-          <Button loading={update.isPending} disabled={!dirty || !fullName.trim()} onClick={() => update.mutate()}>
+          <Button
+            loading={update.isPending}
+            disabled={!fullName.trim()}
+            onClick={() => {
+              if (!dirty) {
+                setSuccess(false);
+                setNothingToSave(true);
+                return;
+              }
+              update.mutate();
+            }}
+          >
             Save changes
           </Button>
         </div>
@@ -143,6 +163,7 @@ function ProfilePhotoSection({ hasAvatar, sharedWithResidents }: { hasAvatar: bo
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
   const [error, setError] = useState<string | null>(null);
+  const [notice, setNotice] = useState<string | null>(null);
 
   function invalidateAfterChange() {
     void queryClient.invalidateQueries({ queryKey: ["profile", "me"] });
@@ -152,14 +173,14 @@ function ProfilePhotoSection({ hasAvatar, sharedWithResidents }: { hasAvatar: bo
 
   const upload = useMutation({
     mutationFn: (file: File) => usersApi.uploadAvatar(file),
-    onSuccess: () => { setError(null); invalidateAfterChange(); },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't upload your photo.")),
+    onSuccess: () => { setError(null); setNotice("Photo saved."); invalidateAfterChange(); },
+    onError: (e) => { setNotice(null); setError(apiErrorMessage(e, "Couldn't upload your photo.")); },
   });
 
   const remove = useMutation({
     mutationFn: () => usersApi.removeAvatar(),
-    onSuccess: () => { setError(null); invalidateAfterChange(); },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't remove your photo.")),
+    onSuccess: () => { setError(null); setNotice("Photo removed."); invalidateAfterChange(); },
+    onError: (e) => { setNotice(null); setError(apiErrorMessage(e, "Couldn't remove your photo.")); },
   });
 
   function handleFileChange(e: ChangeEvent<HTMLInputElement>) {
@@ -190,6 +211,7 @@ function ProfilePhotoSection({ hasAvatar, sharedWithResidents }: { hasAvatar: bo
           </p>
         )}
         {error && <p className="text-xs text-danger">{error}</p>}
+        {notice && !error && <p className="text-xs text-success">{notice}</p>}
         <div className="flex flex-wrap gap-2">
           <input
             ref={fileInputRef}
