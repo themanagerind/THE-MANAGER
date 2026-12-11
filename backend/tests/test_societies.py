@@ -782,6 +782,90 @@ async def test_bungalow_structure_fills_named_rows_instead_of_generic_ones(
     assert sorted(loc.name for loc in locations) == ["A1", "B1", "C"]
 
 
+async def _bulk_bungalow_society(client: AsyncClient, db_session: AsyncSession) -> tuple[str, dict]:
+    owner = await _seed_platform_owner(db_session, "97" + str(uuid.uuid4().int)[:8])
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+    resp = await client.post(
+        "/api/v1/societies",
+        json=_create_society_body(f"Rename Rows {uuid.uuid4().hex[:6]}", structure_type="BUNGALOW"),
+        headers=headers,
+    )
+    society_id = resp.json()["id"]
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/structure/bungalows",
+        json={"row_count": 2, "houses_per_row": 2},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    return society_id, headers
+
+
+async def _houses_by_row(client: AsyncClient, society_id: str, headers: dict) -> dict[str, list[str]]:
+    locations = (await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)).json()
+    names = {loc["id"]: loc["name"] for loc in locations}
+    houses: dict[str, list[str]] = {name: [] for name in names.values()}
+    for p in (await client.get(f"/api/v1/societies/{society_id}/properties", headers=headers)).json():
+        houses[names[p["location_id"]]].append(p["house_number"])
+    return {name: sorted(nums) for name, nums in houses.items()}
+
+
+async def test_renaming_a_row_renames_its_houses(client: AsyncClient, db_session: AsyncSession):
+    """Bulk "Row 1" -> "A" turns R1-1 into A-1 (split floors too); a house
+    number that doesn't carry the old name, and other Rows, are untouched."""
+    society_id, headers = await _bulk_bungalow_society(client, db_session)
+    locations = (await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)).json()
+    row1 = next(loc for loc in locations if loc["name"] == "Row 1")
+    for number in ("R1-1-1", "Gate Lodge"):
+        resp = await client.post(
+            f"/api/v1/societies/{society_id}/properties",
+            json={"location_id": row1["id"], "house_number": number, "house_type": "BUNGALOW"},
+            headers=headers,
+        )
+        assert resp.status_code == 200, resp.text
+
+    resp = await client.patch(
+        f"/api/v1/societies/{society_id}/locations/{row1['id']}",
+        json={"name": "A", "location_type": "ROW"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    houses = await _houses_by_row(client, society_id, headers)
+    assert houses["A"] == ["A-1", "A-1-1", "A-2", "Gate Lodge"]
+    assert houses["Row 2"] == ["R2-1", "R2-2"]
+
+    resp = await client.patch(
+        f"/api/v1/societies/{society_id}/locations/{row1['id']}",
+        json={"name": "A1", "location_type": "ROW"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert (await _houses_by_row(client, society_id, headers))["A1"] == ["A1-1", "A1-1-1", "A1-2", "Gate Lodge"]
+
+
+async def test_row_rename_that_would_clash_a_house_number_changes_nothing(
+    client: AsyncClient, db_session: AsyncSession
+):
+    society_id, headers = await _bulk_bungalow_society(client, db_session)
+    locations = (await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)).json()
+    row1 = next(loc for loc in locations if loc["name"] == "Row 1")
+    row2 = next(loc for loc in locations if loc["name"] == "Row 2")
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/properties",
+        json={"location_id": row2["id"], "house_number": "A-1", "house_type": "BUNGALOW"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+    resp = await client.patch(
+        f"/api/v1/societies/{society_id}/locations/{row1['id']}",
+        json={"name": "A", "location_type": "ROW"},
+        headers=headers,
+    )
+    assert resp.status_code == 409
+    houses = await _houses_by_row(client, society_id, headers)
+    assert houses["Row 1"] == ["R1-1", "R1-2"]
+
+
 @pytest.mark.parametrize(
     "body",
     [

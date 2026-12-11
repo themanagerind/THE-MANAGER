@@ -356,8 +356,13 @@ async def test_guard_create_walk_in_request_notifies_the_resident(
     Only checks the immediate response + in-app fallback notification —
     not the push resend loop's timing (see test_walk_in_resend_loop_*)."""
     from app.services import visitor_service
-    monkeypatch.setattr(visitor_service, "_WALK_IN_MAX_ATTEMPTS", 1)
-    monkeypatch.setattr(visitor_service, "_WALK_IN_RESEND_INTERVAL_SECONDS", 0)
+    # Stubbed rather than shortened: with one attempt and no interval the
+    # real loop could flip the request to EXPIRED before the GET below ran.
+    spawned = []
+    monkeypatch.setattr(
+        visitor_service, "spawn_walk_in_notification_loop",
+        lambda *args, **kwargs: spawned.append(args),
+    )
 
     society_id = two_societies_with_admins["a"]["society_id"]
     prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
@@ -378,6 +383,7 @@ async def test_guard_create_walk_in_request_notifies_the_resident(
     resp = await client.get(f"/api/v1/visitors/walk-in/{request_id}", headers=guard_headers)
     assert resp.status_code == 200
     assert resp.json()["status"] == "PENDING"
+    assert len(spawned) == 1
 
     notifications = (
         await db_session.execute(

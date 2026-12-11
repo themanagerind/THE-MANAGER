@@ -259,6 +259,8 @@ function LocationRow({
       setEditing(false);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: locationsQueryKey });
+      // The backend renames this Row/Wing's flats/houses too (R1-1 -> A-1).
+      void queryClient.invalidateQueries({ queryKey: ["platform", "societies", societyId, "properties"] });
     },
     onError: (e) => setError(apiErrorMessage(e, "Couldn't rename this.")),
   });

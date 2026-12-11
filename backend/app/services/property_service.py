@@ -79,7 +79,8 @@ async def list_locations(db: AsyncSession, society_id: uuid.UUID) -> list[Societ
 async def update_location(
     db: AsyncSession, society_id: uuid.UUID, location_id: uuid.UUID, body: SocietyLocationUpdateIn
 ) -> SocietyLocation:
-    """Renaming is always safe. Changing WING<->ROW is only safe while no
+    """Renaming also renames the flats/houses carrying the old name (see
+    _rename_houses_with_location). Changing WING<->ROW is only safe while no
     Property yet points at this location — otherwise existing FLATs (or
     BUNGALOWs) would silently end up under the wrong location_type, which
     nothing else in the DB would catch (see SocietyLocationUpdateIn's
@@ -113,15 +114,53 @@ async def update_location(
                 f"Can't change type — {in_use} propert{'y' if in_use == 1 else 'ies'} already use this Wing/Row",
             )
 
+    if body.name != location.name:
+        await _rename_houses_with_location(db, location, body.name)
     location.name = body.name
     location.location_type = body.location_type
     try:
         await db.commit()
     except IntegrityError:
         await db.rollback()
-        raise HTTPException(status.HTTP_409_CONFLICT, "Another Wing/Row with that name and type already exists")
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "Another Wing/Row with that name already exists, or renaming its flats/houses would "
+            "clash with a flat/house number already in this society",
+        )
     await db.refresh(location)
     return location
+
+
+def _house_number_prefixes(location_name: str) -> list[str]:
+    """Prefixes a house number carries because of its Wing/Row's name: the
+    Mapping page's "<name>-", plus the bulk generators' "R<n>-" / "T<n>-"
+    for their default "Row <n>" / "Tower <n>" names."""
+    prefixes = [f"{location_name}-"]
+    for pattern, short in ((r"Row (\d+)", "R"), (r"Tower (\d+)", "T")):
+        match = re.fullmatch(pattern, location_name)
+        if match:
+            prefixes.append(f"{short}{match.group(1)}-")
+    return prefixes
+
+
+async def _rename_houses_with_location(db: AsyncSession, location: SocietyLocation, new_name: str) -> None:
+    """Renaming "Row 1" to "A" turns R1-1 into A-1 (and A-1-1 for a split
+    floor); house numbers that don't carry the old name are left alone."""
+    prefixes = _house_number_prefixes(location.name)
+    properties = (
+        await db.execute(select(Property).where(Property.location_id == location.id))
+    ).scalars().all()
+    for prop in properties:
+        prefix = next((p for p in prefixes if prop.house_number.startswith(p)), None)
+        if prefix is None:
+            continue
+        renamed = f"{new_name}-{prop.house_number[len(prefix):]}"
+        if len(renamed) > 50:  # Property.house_number is VARCHAR(50)
+            raise HTTPException(
+                status.HTTP_400_BAD_REQUEST,
+                f"That name is too long — {prop.house_number} would become longer than 50 characters",
+            )
+        prop.house_number = renamed
 
 
 async def delete_location(db: AsyncSession, society_id: uuid.UUID, location_id: uuid.UUID) -> None:

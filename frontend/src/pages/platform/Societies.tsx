@@ -665,6 +665,7 @@ function LocationRow({
       setError(null);
       setEditing(false);
       void queryClient.invalidateQueries({ queryKey: locationsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: ["platform", "societies", societyId, "properties"] });
     },
     onError: (e) => setError(apiErrorMessage(e, "Couldn't update.")),
   });
