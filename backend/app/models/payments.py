@@ -83,6 +83,23 @@ class MaintenanceDue(Base, UUIDPKMixin):
     penalty_waived_by: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
     )
+    # User-requested: a vacant property (zero active Residents) has
+    # nobody who can submit a Payment for this due — submit_payment
+    # requires an actively-linked Resident, which a vacant property can
+    # never have. This is Admin's settlement path for exactly that case
+    # (maintenance_service.mark_due_paid_manually) — the owner paid in
+    # person (cash/UPI), recorded here instead of through a Payment row.
+    # Same audit-on-the-row shape as penalty_waived_* above.
+    manually_settled_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    manually_settled_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    manual_settlement_method: Mapped[PaymentMethod | None] = mapped_column(
+        pg_enum(PaymentMethod, "payment_method_enum"), nullable=True
+    )
+    manual_settlement_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
 
     __table_args__ = (
         CheckConstraint("amount >= 0", name="ck_maintenance_dues_amount_nonneg"),

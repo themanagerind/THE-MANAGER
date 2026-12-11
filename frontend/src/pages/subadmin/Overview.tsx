@@ -4,9 +4,13 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { paymentsApi } from "@/api/payments";
 import { complaintsApi } from "@/api/complaints";
 import { adminChangeApi, type PendingAdminChangeApprovalOut } from "@/api/adminChange";
-import { propertyDeleteRequestsApi, type PropertyDeleteRequestOut } from "@/api/societies";
+import { locationsApi, propertyDeleteRequestsApi, type PropertyDeleteRequestOut } from "@/api/societies";
+import { propertiesApi } from "@/api/properties";
+import { subadminsApi } from "@/api/residents";
+import { useAuth } from "@/auth/AuthContext";
 import { Loader, apiErrorMessage } from "@/components/States";
 import { Button } from "@/components/Button";
+import { StructureDiagram } from "@/components/StructureDiagram";
 
 function StatCard({ label, value, to }: { label: string; value: number | string; to: string }) {
   return (
@@ -25,6 +29,7 @@ function StatCard({ label, value, to }: { label: string; value: number | string;
  * Properties, Notices, Amenities, Visitors or Accounts (Admin-only). */
 export function SubAdminOverview() {
   const queryClient = useQueryClient();
+  const { userId } = useAuth();
   const pendingPayments = useQuery({
     queryKey: ["dues", "payments", "pending"],
     queryFn: () => paymentsApi.pending().then((r) => r.data),
@@ -62,6 +67,29 @@ export function SubAdminOverview() {
 
   const loading = pendingPayments.isLoading || complaints.isLoading;
   const openComplaints = complaints.data?.filter((c) => c.status === "OPEN").length ?? 0;
+
+  // User-requested: a read-only structure overview, same as Resident's
+  // Dashboard and Admin's Properties page — defaults to this Sub-admin's
+  // own assigned Wing/Row (their scope, not a residence — a Sub-admin
+  // doesn't have to actually live there) instead of showing the whole
+  // society at once; falls back to the first Wing/Row if they have no
+  // active scope assignment at all. A dropdown (inside StructureDiagram)
+  // still lets them look at any other Wing/Row.
+  const locationsQuery = useQuery({
+    queryKey: ["subadmin", "locations"],
+    queryFn: () => locationsApi.list().then((r) => r.data),
+  });
+  const propertiesQuery = useQuery({
+    queryKey: ["subadmin", "properties"],
+    queryFn: () => propertiesApi.list().then((r) => r.data),
+  });
+  const myScopesQuery = useQuery({
+    queryKey: ["subadmin", "my-scopes", userId],
+    queryFn: () => subadminsApi.scopes(userId!).then((r) => r.data),
+    enabled: !!userId,
+  });
+  const myScopeLocationId =
+    myScopesQuery.data?.find((s) => s.revoked_at === null)?.location_id ?? locationsQuery.data?.[0]?.id;
 
   return (
     <div className="space-y-6">
@@ -155,6 +183,19 @@ export function SubAdminOverview() {
           <StatCard label="Proposals" value="→" to="/subadmin/proposals" />
           <StatCard label="Expense bills" value="→" to="/subadmin/expense-bills" />
         </div>
+      )}
+
+      {locationsQuery.data && propertiesQuery.data && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-medium text-navy-muted">Society structure</h2>
+          <div className="border border-line rounded p-4 bg-white">
+            <StructureDiagram
+              locations={locationsQuery.data}
+              properties={propertiesQuery.data}
+              defaultLocationId={myScopeLocationId}
+            />
+          </div>
+        </section>
       )}
     </div>
   );

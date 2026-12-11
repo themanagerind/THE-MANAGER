@@ -2,11 +2,12 @@
 import asyncio
 import hashlib
 import hmac
+import re
 import uuid
 from datetime import date, datetime, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -14,8 +15,8 @@ from app.core.background import spawn_background
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal
 from app.core.rate_limit import enforce_rate_limit
-from app.models.enums import NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
-from app.models.identity import Property, PropertyResident
+from app.models.enums import HouseType, NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
+from app.models.identity import Property, PropertyResident, Society
 from app.models.notifications import ResidentNotification
 from app.models.operations import Visitor, VisitorLog, VisitorWalkInRequest
 from app.services import notification_service, push_service
@@ -297,12 +298,13 @@ async def lookup_flat_for_guard(
     db: AsyncSession, society_id: uuid.UUID, house_number: str
 ) -> tuple[Property, bool]:
     """Guard-side live check while typing a flat number during walk-in
-    entry — User-requested: a Resident can opt in (from their Profile
-    page) to "only let in visitors I've pre-approved"; this surfaces that
-    as a warning so the Guard knows to confirm carefully before letting a
-    non-pre-approved visitor in. Doesn't change the walk-in flow itself —
-    every active Resident on the flat still gets the same Allow/Deny push
-    either way (create_walk_in_request, unchanged)."""
+    entry — a Resident can opt in (from their Profile page) to "only let
+    in visitors I've pre-approved". User-requested: this used to be a
+    cosmetic warning only; create_walk_in_request now actually enforces
+    it — a walk-in to a flat with this flag off is let in immediately,
+    a walk-in to a flat with it on still waits on the Resident's
+    Allow/Deny push. This surfaces that real rule to the Guard before
+    they even submit the form, same True/False either way."""
     prop = (
         await db.execute(
             select(Property).where(Property.society_id == society_id, Property.house_number == house_number)
@@ -323,10 +325,100 @@ async def lookup_flat_for_guard(
     return prop, warning
 
 
+def _natural_sort_key(value: str) -> list:
+    """Same reasoning/shape as property_service._natural_sort_key — kept
+    as its own tiny copy rather than importing a private helper across
+    service modules: splits 'B2-10' into ['b2-', 10, ''] so '...-2' sorts
+    before '...-10' (a plain string sort would do the opposite)."""
+    return [int(part) if part.isdigit() else part.lower() for part in re.split(r"(\d+)", value)]
+
+
+async def list_flats_for_guard(
+    db: AsyncSession, society_id: uuid.UUID
+) -> tuple[HouseType, list[tuple[uuid.UUID, str, bool]]]:
+    """User-requested: the Guard picks a flat from a dropdown instead of
+    free-typing a house number — this is that dropdown's source. Returns
+    the society's structure_type (so the frontend can label it "Flat
+    number" or "House number") and every ACTIVE property with its
+    visitor rule already computed (same True/False lookup_flat_for_guard
+    does, just for every flat at once) so selecting one shows the rule
+    immediately with no second round trip. Section 21 data boundary —
+    just (property_id, house_number, rule), nothing else."""
+    society = await db.get(Society, society_id)
+    if society is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Society not found")
+
+    # Same scalar-subquery shape as property_service.list_properties's
+    # "occupied" column — a correlated per-row count rather than EXISTS,
+    # to match this codebase's existing pattern for this kind of query.
+    requires_approval_count = (
+        select(func.count())
+        .select_from(PropertyResident)
+        .where(
+            PropertyResident.property_id == Property.id,
+            PropertyResident.is_active.is_(True),
+            PropertyResident.requires_pre_approved_visitors_only.is_(True),
+        )
+        .correlate(Property)
+        .scalar_subquery()
+    )
+    rows = (
+        await db.execute(
+            select(Property.id, Property.house_number, (requires_approval_count > 0))
+            .where(Property.society_id == society_id, Property.status == "ACTIVE")
+        )
+    ).all()
+    flats = sorted(
+        [(pid, house_number, bool(requires_warning)) for pid, house_number, requires_warning in rows],
+        key=lambda e: _natural_sort_key(e[1]),
+    )
+    return society.structure_type, flats
+
+
+async def _attach_entered_visitor(
+    db: AsyncSession, request: VisitorWalkInRequest, resident_id: uuid.UUID
+) -> Visitor:
+    """Creates the Visitor + its first VisitorLog row for an ALLOWED
+    walk-in request — shared by a Resident's manual Allow
+    (respond_to_walk_in_request) and the automatic allow for a flat with
+    no "pre-approved visitors only" Resident (create_walk_in_request).
+    Not Resident-initiated via the offline queue either way, so
+    idempotency_key only needs to satisfy the column — never read back
+    for dedup purposes here."""
+    visitor = Visitor(
+        society_id=request.society_id, property_id=request.property_id, resident_id=resident_id,
+        visitor_name=request.visitor_name, visitor_mobile=request.visitor_mobile, visit_date=date.today(),
+        status=VisitorStatus.ENTERED, approval_type=VisitorApprovalType.ONE_TIME,
+        idempotency_key=uuid.uuid4(),
+    )
+    db.add(visitor)
+    await db.flush()
+    # Carries over the photo/coordinates already captured at walk-in
+    # request time — the Guard isn't asked for them again.
+    db.add(
+        VisitorLog(
+            visitor_id=visitor.id, guard_id=request.guard_id, entry_at=datetime.now(timezone.utc),
+            photo_key=request.photo_key, entry_latitude=request.latitude, entry_longitude=request.longitude,
+        )
+    )
+    request.resulting_visitor_id = visitor.id
+    return visitor
+
+
 async def create_walk_in_request(
     db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str,
+    visitor_mobile: str | None = None,
     photo_key: str | None = None, latitude: float | None = None, longitude: float | None = None,
 ) -> tuple[VisitorWalkInRequest, str, list[uuid.UUID]]:
+    """User-requested: a flat's visitor rule now actually decides what
+    happens here, not just a Guard-side warning. If ANY active Resident
+    on the flat has opted into "only pre-approved visitors" (strictest
+    wins — a co-resident can't be more relaxed about it on someone
+    else's behalf), this still waits on the existing Allow/Deny push, as
+    before. Otherwise ("allow all visitors", the default) the walk-in is
+    let in immediately — no round trip — attributed to the first active
+    Resident on the flat since nobody specific responded; every Resident
+    still gets an FYI notification either way."""
     await enforce_rate_limit(
         f"walk_in_create:rate:{guard_id}", _WALK_IN_CREATE_MAX_PER_HOUR, _WALK_IN_CREATE_RATE_WINDOW_SECONDS,
         "Too many walk-in requests — try again in an hour",
@@ -340,40 +432,48 @@ async def create_walk_in_request(
     if prop is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No flat with that house number in this society")
 
-    resident_ids = list(set(
-        (
-            await db.execute(
-                select(PropertyResident.resident_id).where(
-                    PropertyResident.property_id == prop.id, PropertyResident.is_active.is_(True)
-                )
+    resident_rows = (
+        await db.execute(
+            select(PropertyResident.resident_id, PropertyResident.requires_pre_approved_visitors_only).where(
+                PropertyResident.property_id == prop.id, PropertyResident.is_active.is_(True)
             )
-        ).scalars().all()
-    ))
-    if not resident_ids:
+        )
+    ).all()
+    if not resident_rows:
         raise HTTPException(status.HTTP_409_CONFLICT, "No active resident is linked to this flat")
+
+    resident_ids = sorted({row[0] for row in resident_rows})
+    requires_approval = any(row[1] for row in resident_rows)
 
     request = VisitorWalkInRequest(
         society_id=society_id, property_id=prop.id, guard_id=guard_id,
-        visitor_name=visitor_name, status=WalkInRequestStatus.PENDING,
+        visitor_name=visitor_name, visitor_mobile=visitor_mobile,
+        status=WalkInRequestStatus.PENDING if requires_approval else WalkInRequestStatus.ALLOWED,
         photo_key=photo_key, latitude=latitude, longitude=longitude,
     )
     db.add(request)
     await db.flush()
 
-    # In-app fallback (same reasoning as notify_visitor_entered) in case
-    # push permission was never granted or every push attempt fails —
-    # the Resident still sees it via the bell icon next time they open
-    # the app, same as every other in-app notification.
-    for resident_id in resident_ids:
-        db.add(
-            ResidentNotification(
-                society_id=society_id, resident_id=resident_id,
-                type=NotificationType.VISITOR_WALK_IN_REQUEST,
-                title="Visitor at the gate",
-                message=f"{visitor_name} is asking to see you. Open to Allow or Deny.",
-                related_due_id=None, created_at=datetime.now(timezone.utc),
+    if requires_approval:
+        # In-app fallback (same reasoning as notify_visitor_entered) in
+        # case push permission was never granted or every push attempt
+        # fails — the Resident still sees it via the bell icon next time
+        # they open the app, same as every other in-app notification.
+        for resident_id in resident_ids:
+            db.add(
+                ResidentNotification(
+                    society_id=society_id, resident_id=resident_id,
+                    type=NotificationType.VISITOR_WALK_IN_REQUEST,
+                    title="Visitor at the gate",
+                    message=f"{visitor_name} is asking to see you. Open to Allow or Deny.",
+                    related_due_id=None, created_at=datetime.now(timezone.utc),
+                )
             )
-        )
+    else:
+        request.resolved_at = datetime.now(timezone.utc)
+        await _attach_entered_visitor(db, request, resident_ids[0])
+        for resident_id in resident_ids:
+            await notification_service.notify_visitor_entered(db, society_id, resident_id, visitor_name)
 
     await db.commit()
     await db.refresh(request)
@@ -427,27 +527,7 @@ async def respond_to_walk_in_request(
     request.resolved_at = datetime.now(timezone.utc)
 
     if decision == "ALLOW":
-        # Not Resident-initiated via the offline queue (this is the
-        # server-side result of allowing a Guard's walk-in request), so
-        # idempotency_key only needs to satisfy the column — never read
-        # back for dedup purposes here.
-        visitor = Visitor(
-            society_id=request.society_id, property_id=request.property_id, resident_id=resident_id,
-            visitor_name=request.visitor_name, visitor_mobile=None, visit_date=date.today(),
-            status=VisitorStatus.ENTERED, approval_type=VisitorApprovalType.ONE_TIME,
-            idempotency_key=uuid.uuid4(),
-        )
-        db.add(visitor)
-        await db.flush()
-        # Carries over the photo/coordinates already captured at
-        # walk-in request time — the Guard isn't asked for them again.
-        db.add(
-            VisitorLog(
-                visitor_id=visitor.id, guard_id=request.guard_id, entry_at=datetime.now(timezone.utc),
-                photo_key=request.photo_key, entry_latitude=request.latitude, entry_longitude=request.longitude,
-            )
-        )
-        request.resulting_visitor_id = visitor.id
+        await _attach_entered_visitor(db, request, resident_id)
 
     await db.commit()
     await db.refresh(request)

@@ -80,7 +80,11 @@ export function ResidentDashboard() {
       {societyLocationsQuery.data && societyPropertiesQuery.data && (
         <div className="border border-line rounded p-4">
           <p className="text-xs text-navy-muted mb-2">Society structure</p>
-          <StructureDiagram locations={societyLocationsQuery.data} properties={societyPropertiesQuery.data} />
+          <StructureDiagram
+            locations={societyLocationsQuery.data}
+            properties={societyPropertiesQuery.data}
+            defaultLocationId={societyPropertiesQuery.data.find((p) => p.id === activePropertyId)?.location_id}
+          />
         </div>
       )}
     </div>

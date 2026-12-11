@@ -35,3 +35,15 @@ async def upload_expense_bill_image(
     storage key, not a fetchable URL."""
     file_url = await upload_service.save_expense_bill_image(file, current.user_id)
     return UploadProofOut(file_url=file_url)
+
+
+@router.post("/notice-image", response_model=UploadProofOut)
+async def upload_notice_image(
+    file: UploadFile,
+    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN, Role.SUB_ADMIN))],
+) -> UploadProofOut:
+    """Admin or Sub-admin uploads an optional poster/photo before posting a
+    notice (POST /notices). Returns a file_url to pass as
+    NoticeCreateIn.image_key — a storage key, not a fetchable URL."""
+    file_url = await upload_service.save_notice_image(file, current.user_id)
+    return UploadProofOut(file_url=file_url)

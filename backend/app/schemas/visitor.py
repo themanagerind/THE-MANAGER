@@ -5,7 +5,7 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import VisitorApprovalType, VisitorStatus, WalkInRequestStatus
+from app.models.enums import HouseType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
 
 
 class VisitorPreApproveIn(BaseModel):
@@ -50,6 +50,9 @@ class GuardVisitorOut(BaseModel):
     visitor_name: str
     visitor_mobile: str | None
     visit_date: date
+    # User-requested: when this pre-approval/walk-in was actually logged
+    # (date + time) — visit_date alone is just a day, no time of day.
+    created_at: datetime
     status: VisitorStatus
     approval_type: VisitorApprovalType
     # For ALL_TIME visitors, status never changes from PRE_APPROVED/
@@ -71,11 +74,34 @@ class WalkInRequestOut(BaseModel):
 class FlatLookupOut(BaseModel):
     """Guard-side live check while typing a flat number during walk-in
     entry (Section 21 data boundary: no resident name/mobile/other PII,
-    just a yes/no warning) — see visitor_service.lookup_flat_for_guard."""
+    just a yes/no flag). This is the real rule POST /walk-in enforces,
+    not just a cosmetic warning — see visitor_service.lookup_flat_for_guard
+    and create_walk_in_request."""
 
     property_id: uuid.UUID
     house_number: str
     requires_pre_approval_warning: bool
+
+
+class GuardFlatOut(BaseModel):
+    """One row of the Guard's walk-in flat/house-number dropdown — see
+    GuardFlatListOut."""
+
+    property_id: uuid.UUID
+    house_number: str
+    requires_pre_approval_warning: bool
+
+
+class GuardFlatListOut(BaseModel):
+    """User-requested: the Guard's walk-in flow picks a flat from a
+    dropdown (labeled by the society's own structure — "Flat number" for
+    a FLAT society, "House number" for a BUNGALOW one) instead of
+    free-typing a house number. Each flat's visitor rule is already
+    computed here (see visitor_service.list_flats_for_guard) so
+    selecting one shows the rule immediately — no second lookup."""
+
+    structure_type: HouseType
+    flats: list[GuardFlatOut]
 
 
 class WalkInRespondIn(BaseModel):

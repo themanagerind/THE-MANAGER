@@ -23,6 +23,13 @@ export interface MaintenanceDueOut {
   penalty_amount: number;
   /** amount + penalty_amount. */
   total_amount: number;
+  /** User-requested: a vacant property (zero active Residents) has no
+   * one who can submit a Payment — set when Admin instead recorded that
+   * the owner paid in person (paymentsApi.markDuePaidManually). */
+  manually_settled_at: string | null;
+  manually_settled_by: string | null;
+  manual_settlement_method: PaymentMethod | null;
+  manual_settlement_note: string | null;
 }
 
 /** Manager's Wing/Row outstanding-dues view — one row per still-PENDING
@@ -186,6 +193,14 @@ export const paymentsApi = {
    * idempotent, one-way (no "re-enable" from here). */
   waivePenalty: (dueId: string) =>
     apiClient.post<MaintenanceDueOut>(`/payments/maintenance-dues/${dueId}/waive-penalty`),
+  /** User-requested: Admin's settlement path for a vacant property's due
+   * — nobody can submit a Payment for it (submit_payment requires an
+   * actively-linked Resident, which a vacant property never has). 409s
+   * if the property actually has an active Resident. */
+  markDuePaidManually: (dueId: string, paymentMethod: Extract<PaymentMethod, "MANUAL_CASH" | "MANUAL_UPI">, note?: string) =>
+    apiClient.post<MaintenanceDueOut>(`/payments/maintenance-dues/${dueId}/mark-paid-manually`, {
+      payment_method: paymentMethod, note,
+    }),
   list: (skip: number, limit: number) =>
     apiClient.get<Page<PaymentOut>>("/payments", { params: { skip, limit } }),
   pending: () => apiClient.get<PaymentOut[]>("/payments/pending"),

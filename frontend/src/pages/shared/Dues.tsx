@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { paymentsApi, type MaintenanceDueOut, type PaymentOut } from "@/api/payments";
 import { propertiesApi } from "@/api/properties";
+import { locationsApi } from "@/api/societies";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { Badge } from "@/components/Badge";
@@ -23,6 +24,7 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
   const [rejecting, setRejecting] = useState<PaymentOut | null>(null);
   const [correcting, setCorrecting] = useState<PaymentOut | null>(null);
   const [viewingProof, setViewingProof] = useState<PaymentOut | null>(null);
+  const [settlingManually, setSettlingManually] = useState<MaintenanceDueOut | null>(null);
   const [page, setPage] = useState(0);
   const pageSize = 20;
 
@@ -52,6 +54,34 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
   });
   const houseNumberFor = (propertyId: string) =>
     propertiesQuery.data?.find((p) => p.id === propertyId)?.house_number ?? "—";
+  const isVacant = (propertyId: string) =>
+    propertiesQuery.data?.find((p) => p.id === propertyId)?.is_occupied === false;
+
+  // User-requested: "All maintenance dues" used to list every property in
+  // the society at once, which reads as an overwhelming wall for anything
+  // but a tiny society. A dropdown now narrows it to one Wing/Row at a
+  // time — same "default to one, switch via dropdown" shape already used
+  // for StructureDiagram, rather than a "show everything" toggle.
+  const locationsQuery = useQuery({
+    queryKey: ["dues", "locations"],
+    queryFn: () => locationsApi.list().then((r) => r.data),
+  });
+  const sortedLocations = [...(locationsQuery.data ?? [])].sort((a, b) =>
+    a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
+  );
+  const [selectedLocationId, setSelectedLocationId] = useState<string | null>(null);
+  const appliedDefaultLocationRef = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultLocationRef.current || sortedLocations.length === 0) return;
+    setSelectedLocationId(sortedLocations[0].id);
+    appliedDefaultLocationRef.current = true;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locationsQuery.data]);
+  const locationIdFor = (propertyId: string) =>
+    propertiesQuery.data?.find((p) => p.id === propertyId)?.location_id;
+  const visibleDues = (duesQuery.data ?? []).filter(
+    (d) => !selectedLocationId || locationIdFor(d.property_id) === selectedLocationId
+  );
 
   const approve = useMutation({
     mutationFn: (id: string) => paymentsApi.approve(id),
@@ -107,7 +137,24 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
         {duesQuery.isLoading && <Loader />}
         {duesQuery.isError && <ErrorState message="Couldn't load dues." onRetry={() => duesQuery.refetch()} />}
         {duesQuery.data && duesQuery.data.length === 0 && <EmptyState title="No bills generated yet" />}
-        {duesQuery.data && duesQuery.data.length > 0 && (
+        {duesQuery.data && duesQuery.data.length > 0 && sortedLocations.length > 0 && (
+          <div className="max-w-xs">
+            <label className="block text-xs text-navy-muted mb-1">Wing / Row</label>
+            <select
+              value={selectedLocationId ?? ""}
+              onChange={(e) => setSelectedLocationId(e.target.value)}
+              className="w-full px-3 py-1.5 border border-line rounded text-sm bg-white focus:border-navy"
+            >
+              {sortedLocations.map((l) => (
+                <option key={l.id} value={l.id}>{l.name}</option>
+              ))}
+            </select>
+          </div>
+        )}
+        {duesQuery.data && duesQuery.data.length > 0 && visibleDues.length === 0 && (
+          <EmptyState title="No dues for this Wing/Row" />
+        )}
+        {visibleDues.length > 0 && (
           <Table<MaintenanceDueOut>
             keyFor={(d) => d.id}
             columns={[
@@ -134,12 +181,25 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
               },
               { header: "Total", render: (d) => `₹${d.total_amount.toLocaleString("en-IN")}` },
               { header: "Due date", render: (d) => new Date(d.due_date).toLocaleDateString("en-IN") },
-              { header: "Status", render: (d) => <Badge status={d.status}>{d.status}</Badge> },
+              {
+                header: "Status",
+                render: (d) => (
+                  <div className="space-y-1">
+                    <Badge status={d.status}>{d.status}</Badge>
+                    {d.manually_settled_at && (
+                      <p className="text-xs text-navy-muted">
+                        Settled manually ({d.manual_settlement_method === "MANUAL_CASH" ? "Cash" : "UPI"}) on{" "}
+                        {new Date(d.manually_settled_at).toLocaleDateString("en-IN")}
+                      </p>
+                    )}
+                  </div>
+                ),
+              },
               {
                 header: "",
-                render: (d) =>
-                  canGenerateBills && d.penalty_enabled && !d.penalty_waived && d.penalty_amount > 0 ? (
-                    <div className="flex justify-end">
+                render: (d) => (
+                  <div className="flex gap-2 justify-end">
+                    {canGenerateBills && d.penalty_enabled && !d.penalty_waived && d.penalty_amount > 0 && (
                       <Button
                         variant="secondary"
                         loading={waivePenalty.isPending && waivePenalty.variables === d.id}
@@ -147,11 +207,17 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
                       >
                         Waive penalty
                       </Button>
-                    </div>
-                  ) : null,
+                    )}
+                    {canGenerateBills && d.status === "PENDING" && isVacant(d.property_id) && (
+                      <Button variant="secondary" onClick={() => setSettlingManually(d)}>
+                        Mark paid (vacant)
+                      </Button>
+                    )}
+                  </div>
+                ),
               },
             ]}
-            rows={duesQuery.data}
+            rows={visibleDues}
           />
         )}
       </section>
@@ -235,6 +301,18 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
 
       {viewingProof && (
         <ProofModal payment={viewingProof} onClose={() => setViewingProof(null)} />
+      )}
+
+      {settlingManually && (
+        <ManualSettlementModal
+          due={settlingManually}
+          houseNumber={houseNumberFor(settlingManually.property_id)}
+          onClose={() => setSettlingManually(null)}
+          onSuccess={() => {
+            setSettlingManually(null);
+            invalidateAll();
+          }}
+        />
       )}
     </div>
   );
@@ -351,6 +429,61 @@ function GenerateBillsModal({ onClose, onSuccess }: { onClose: () => void; onSuc
           <Button loading={generate.isPending} disabled={!canSubmit} onClick={() => generate.mutate()}>
             Generate
           </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ManualSettlementModal({
+  due, houseNumber, onClose, onSuccess,
+}: { due: MaintenanceDueOut; houseNumber: string; onClose: () => void; onSuccess: () => void }) {
+  const [method, setMethod] = useState<"MANUAL_CASH" | "MANUAL_UPI">("MANUAL_CASH");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const settle = useMutation({
+    mutationFn: () => paymentsApi.markDuePaidManually(due.id, method, note.trim() || undefined),
+    onSuccess,
+    onError: (e) => setError(apiErrorMessage(e, "Could not mark this due as paid.")),
+  });
+
+  return (
+    <Modal open onClose={onClose} title={`Mark paid — ${houseNumber}`}>
+      <div className="space-y-4">
+        <p className="text-xs text-navy-muted">
+          This flat/house is vacant — no Resident can submit a payment for it. Use this only when the owner has
+          actually paid you in person (cash/UPI); it records ₹{due.total_amount.toLocaleString("en-IN")} as
+          received and marks this due PAID right away.
+        </p>
+        <div>
+          <label className="block text-sm text-navy-muted mb-1">How was it paid?</label>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setMethod("MANUAL_CASH")}
+              className={`flex-1 rounded border px-3 py-2 text-sm ${
+                method === "MANUAL_CASH" ? "border-navy bg-navy/5 text-navy font-medium" : "border-line text-navy-muted"
+              }`}
+            >
+              Cash
+            </button>
+            <button
+              type="button"
+              onClick={() => setMethod("MANUAL_UPI")}
+              className={`flex-1 rounded border px-3 py-2 text-sm ${
+                method === "MANUAL_UPI" ? "border-navy bg-navy/5 text-navy font-medium" : "border-line text-navy-muted"
+              }`}
+            >
+              UPI
+            </button>
+          </div>
+        </div>
+        <Input label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Collected from owner at the gate" />
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex gap-2 justify-end pt-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button loading={settle.isPending} onClick={() => settle.mutate()}>Mark as paid</Button>
         </div>
       </div>
     </Modal>

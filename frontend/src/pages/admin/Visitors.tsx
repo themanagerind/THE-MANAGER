@@ -49,6 +49,7 @@ export function AdminVisitors() {
               { header: "Mobile", render: (v) => v.visitor_mobile ?? "—" },
               { header: "Property", render: (v) => houseNumberById.get(v.property_id) ?? "—" },
               { header: "Visit date", render: (v) => new Date(v.visit_date).toLocaleDateString("en-IN") },
+              { header: "Logged at", render: (v) => new Date(v.created_at).toLocaleString("en-IN") },
               { header: "Status", render: (v) => <Badge status={v.status}>{v.status.replace("_", " ")}</Badge> },
             ]}
             rows={visitorsQuery.data.items}

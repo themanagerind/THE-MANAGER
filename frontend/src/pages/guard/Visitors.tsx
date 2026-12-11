@@ -81,6 +81,7 @@ export function GuardVisitors() {
             { header: "Visitor", render: (v) => v.visitor_name },
             { header: "Mobile", render: (v) => v.visitor_mobile ?? "—" },
             { header: "Visit date", render: (v) => new Date(v.visit_date).toLocaleDateString("en-IN") },
+            { header: "Logged at", render: (v) => new Date(v.created_at).toLocaleString("en-IN") },
             {
               header: "Status",
               render: (v) => (

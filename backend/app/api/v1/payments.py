@@ -16,6 +16,7 @@ from app.schemas.payment import (
     GenerateMonthlyBillsIn,
     MaintenanceDueByLocationOut,
     MaintenanceDueOut,
+    MarkDuePaidManuallyIn,
     PaymentOut,
     PaymentProofOut,
     RazorpayOrderIn,
@@ -116,6 +117,24 @@ async def waive_penalty(
     exception, not a toggle" shape as other one-way admin overrides in
     this app)."""
     due = await maintenance_service.waive_penalty(db, current.society_id, due_id, current.user_id)
+    return maintenance_service.due_out(due)
+
+
+@router.post("/maintenance-dues/{due_id}/mark-paid-manually", response_model=MaintenanceDueOut)
+async def mark_due_paid_manually(
+    due_id: uuid.UUID,
+    body: MarkDuePaidManuallyIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
+) -> MaintenanceDueOut:
+    """User-requested: a vacant property (zero active Residents) has no
+    one who can submit a Payment for its due (submit_payment below
+    requires an actively-linked Resident). Admin uses this to record
+    that the owner paid in person — 409s if the property actually has an
+    active Resident, who should use the normal payment flow instead."""
+    due = await maintenance_service.mark_due_paid_manually(
+        db, current.society_id, due_id, current.user_id, body.payment_method, body.note,
+    )
     return maintenance_service.due_out(due)
 
 

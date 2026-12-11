@@ -326,6 +326,10 @@ class VisitorWalkInRequest(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
     visitor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    # User-requested — optional, carried over onto the resulting Visitor
+    # the same way photo_key/latitude/longitude already are (see
+    # visitor_service._attach_entered_visitor).
+    visitor_mobile: Mapped[str | None] = mapped_column(String(15), nullable=True)
     status: Mapped[WalkInRequestStatus] = mapped_column(
         pg_enum(WalkInRequestStatus, "walk_in_request_status_enum"),
         nullable=False,
@@ -369,6 +373,11 @@ class Notice(Base, UUIDPKMixin, TimestampMixin):
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
+    # User-requested: an optional poster/photo attached to a notice —
+    # a storage key (like ExpenseBill.bill_image_key), never a public URL;
+    # served only via GET /notices/{id}/image, same auth as the notice
+    # itself.
+    image_key: Mapped[str | None] = mapped_column(String(300), nullable=True)
 
 
 class Amenity(Base, UUIDPKMixin, TimestampMixin):

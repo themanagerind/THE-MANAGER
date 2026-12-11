@@ -1,6 +1,7 @@
 import { useQuery } from "@tanstack/react-query";
 import { noticesApi } from "@/api/notices";
 import { Loader, EmptyState, ErrorState } from "@/components/States";
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 
 export function ResidentNotices() {
   const noticesQuery = useQuery({
@@ -26,6 +27,13 @@ export function ResidentNotices() {
               <span className="text-xs text-navy-muted">{new Date(n.created_at).toLocaleDateString("en-IN")}</span>
             </div>
             <p className="text-sm text-navy-muted whitespace-pre-wrap">{n.content}</p>
+            {n.image_key && (
+              <AuthenticatedImage
+                src={noticesApi.imageUrl(n.id)}
+                alt={n.title}
+                className="mt-3 w-full max-h-80 object-contain rounded border border-line"
+              />
+            )}
           </div>
         ))}
       </div>

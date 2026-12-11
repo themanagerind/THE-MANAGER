@@ -31,6 +31,30 @@ async def post_maintenance_income(
     return entry
 
 
+async def post_vacant_due_settlement(
+    db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UUID, amount: float, created_by: uuid.UUID
+) -> AccountEntry:
+    """User-requested: a vacant property's maintenance due, settled by
+    Admin (maintenance_service.mark_due_paid_manually) since there's no
+    Resident who could submit a Payment for it. Exactly-once per due —
+    relies on the partial unique index on (related_maintenance_due_id)
+    WHERE source='VACANT_DUE_SETTLEMENT', same shape as
+    post_maintenance_income's own per-payment guarantee."""
+    entry = AccountEntry(
+        society_id=society_id,
+        entry_type=EntryType.INCOME,
+        source=EntrySource.VACANT_DUE_SETTLEMENT,
+        title="Maintenance payment received (vacant property, settled manually)",
+        amount=amount,
+        entry_date=date.today(),
+        related_maintenance_due_id=due_id,
+        created_by=created_by,
+    )
+    db.add(entry)
+    await db.flush()
+    return entry
+
+
 async def post_adjustment(
     db: AsyncSession, society_id: uuid.UUID, difference: float, description: str, created_by: uuid.UUID
 ) -> AccountEntry:

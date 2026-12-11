@@ -17,6 +17,7 @@ import type { HouseType, LocationType, RelationshipType } from "@/types/enums";
 
 export function AdminProperties() {
   const queryClient = useQueryClient();
+  const { userId } = useAuth();
   const [addingLocation, setAddingLocation] = useState(false);
   const [addingProperty, setAddingProperty] = useState(false);
   const [linkingSelfTo, setLinkingSelfTo] = useState<PropertyOut | null>(null);
@@ -39,6 +40,20 @@ export function AdminProperties() {
     queryFn: () => propertiesApi.list().then((r) => r.data),
   });
 
+  // User-requested: the structure overview below defaults to this
+  // Admin's own Wing/Row (if they've self-linked as a Resident to a
+  // property) instead of showing the whole society at once — falls back
+  // to the first Wing/Row when there's no self-link to go by.
+  const myLinksQuery = useQuery({
+    queryKey: ["admin", "my-property-links", userId],
+    queryFn: () => propertiesApi.myLinks(userId!).then((r) => r.data),
+    enabled: !!userId,
+  });
+  const myActiveLink = myLinksQuery.data?.find((l) => l.is_active);
+  const myLocationId =
+    propertiesQuery.data?.find((p) => p.id === myActiveLink?.property_id)?.location_id
+    ?? locationsQuery.data?.[0]?.id;
+
   const locationName = (locationId: string) =>
     locationsQuery.data?.find((l) => l.id === locationId)?.name ?? "—";
 
@@ -58,7 +73,11 @@ export function AdminProperties() {
         <h2 className="text-sm font-medium text-navy-muted">Structure overview</h2>
         {(locationsQuery.isLoading || propertiesQuery.isLoading) && <Loader />}
         {locationsQuery.data && propertiesQuery.data && (
-          <StructureDiagram locations={locationsQuery.data} properties={propertiesQuery.data} />
+          <StructureDiagram
+            locations={locationsQuery.data}
+            properties={propertiesQuery.data}
+            defaultLocationId={myLocationId}
+          />
         )}
       </section>
 

@@ -16,9 +16,9 @@ export interface PropertyResidentLink {
   owner_contact_name: string | null;
   owner_contact_mobile: string | null;
   /** Resident's own opt-in (see residentsApi.updateVisitorPreference) —
-   * "only let in visitors I've pre-approved". Surfaced to the Guard as a
-   * warning at flat-lookup time; doesn't change the walk-in Allow/Deny
-   * flow itself. */
+   * "only let in visitors I've pre-approved". This is the real rule the
+   * Guard's walk-in flow enforces now (see visitorsApi.guardFlats,
+   * createWalkIn). */
   requires_pre_approved_visitors_only: boolean;
 }
 

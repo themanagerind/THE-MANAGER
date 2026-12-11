@@ -86,6 +86,13 @@ class AccountEntry(Base, UUIDPKMixin, TimestampMixin):
     related_expense_bill_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("expense_bills.id"), nullable=True
     )
+    # User-requested: the ledger-side counterpart of a vacant property's
+    # due being settled by Admin (maintenance_service.
+    # mark_due_paid_manually) instead of through a Payment row — see
+    # EntrySource.VACANT_DUE_SETTLEMENT.
+    related_maintenance_due_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("maintenance_dues.id"), nullable=True
+    )
     created_by: Mapped[uuid.UUID] = mapped_column(
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
@@ -93,7 +100,7 @@ class AccountEntry(Base, UUIDPKMixin, TimestampMixin):
     __table_args__ = (
         # normal entries positive; ADJUSTMENT may be +/- (Section 49.10)
         CheckConstraint(
-            "(source IN ('MANUAL','MAINTENANCE_PAYMENT','EXPENSE_BILL') "
+            "(source IN ('MANUAL','MAINTENANCE_PAYMENT','EXPENSE_BILL','VACANT_DUE_SETTLEMENT') "
             "AND amount > 0) OR source = 'ADJUSTMENT'",
             name="ck_account_entries_amount_sign",
         ),
@@ -106,19 +113,26 @@ class AccountEntry(Base, UUIDPKMixin, TimestampMixin):
         CheckConstraint(
             "source != 'MAINTENANCE_PAYMENT' OR "
             "(entry_type = 'INCOME' AND related_payment_id IS NOT NULL "
-            "AND related_expense_bill_id IS NULL)",
+            "AND related_expense_bill_id IS NULL AND related_maintenance_due_id IS NULL)",
             name="ck_account_entries_maintenance_payment_shape",
         ),
         CheckConstraint(
             "source != 'EXPENSE_BILL' OR "
             "(entry_type = 'EXPENSE' AND related_expense_bill_id IS NOT NULL "
-            "AND related_payment_id IS NULL)",
+            "AND related_payment_id IS NULL AND related_maintenance_due_id IS NULL)",
             name="ck_account_entries_expense_bill_shape",
         ),
         CheckConstraint(
             "source != 'MANUAL' OR "
-            "(related_payment_id IS NULL AND related_expense_bill_id IS NULL)",
+            "(related_payment_id IS NULL AND related_expense_bill_id IS NULL "
+            "AND related_maintenance_due_id IS NULL)",
             name="ck_account_entries_manual_shape",
+        ),
+        CheckConstraint(
+            "source != 'VACANT_DUE_SETTLEMENT' OR "
+            "(entry_type = 'INCOME' AND related_maintenance_due_id IS NOT NULL "
+            "AND related_payment_id IS NULL AND related_expense_bill_id IS NULL)",
+            name="ck_account_entries_vacant_due_settlement_shape",
         ),
         # ledger exactly-once (audit item F) — no duplicate postings
         Index(
@@ -132,6 +146,12 @@ class AccountEntry(Base, UUIDPKMixin, TimestampMixin):
             "related_expense_bill_id",
             unique=True,
             postgresql_where="source = 'EXPENSE_BILL'",
+        ),
+        Index(
+            "ux_account_entries_maintenance_due_once",
+            "related_maintenance_due_id",
+            unique=True,
+            postgresql_where="source = 'VACANT_DUE_SETTLEMENT'",
         ),
         # NOTE (service-layer): source='MANUAL' -> created_by must hold ADMIN role.
         # System-generated rows (MAINTENANCE_PAYMENT/EXPENSE_BILL/ADJUSTMENT) are

@@ -8,10 +8,15 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import MaintenanceDueStatus
+from app.core.rate_limit import enforce_rate_limit
+from app.models.enums import MaintenanceDueStatus, PaymentMethod
 from app.models.identity import Property, PropertyResident
 from app.models.payments import MaintenanceDue
 from app.schemas.payment import MaintenanceDueByLocationOut, MaintenanceDueOut
+from app.services import ledger_service
+
+_MANUAL_SETTLEMENT_MAX_PER_HOUR = 20
+_MANUAL_SETTLEMENT_RATE_WINDOW_SECONDS = 3600
 
 
 def _first_of_month(d: date) -> date:
@@ -193,6 +198,8 @@ def due_out(due: MaintenanceDue) -> MaintenanceDueOut:
         penalty_per_day=float(due.penalty_per_day) if due.penalty_per_day is not None else None,
         penalty_waived=due.penalty_waived, penalty_waived_at=due.penalty_waived_at,
         penalty_waived_by=due.penalty_waived_by, penalty_amount=penalty, total_amount=float(due.amount) + penalty,
+        manually_settled_at=due.manually_settled_at, manually_settled_by=due.manually_settled_by,
+        manual_settlement_method=due.manual_settlement_method, manual_settlement_note=due.manual_settlement_note,
     )
 
 
@@ -208,4 +215,79 @@ async def waive_penalty(db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UU
         due.penalty_waived_by = waived_by
         await db.commit()
         await db.refresh(due)
+    return due
+
+
+async def mark_due_paid_manually(
+    db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UUID, settled_by: uuid.UUID,
+    payment_method: PaymentMethod, note: str | None,
+) -> MaintenanceDue:
+    """User-requested: a vacant property (zero active Residents) has
+    nobody who can submit a Payment for its due — payment_service.
+    submission.submit_payment requires the submitter to be an actively-
+    linked Resident of that exact property, which a vacant property can
+    never have. This is Admin's settlement path for exactly that case:
+    the (non-resident) owner paid in person, recorded here instead of
+    through a Payment row (deliberately not Payment — that model's
+    resident_id is NOT NULL and underpins wallet-credit and payment-
+    proof access control for every real Resident payment; widening it
+    isn't worth the ripple for this one-off case).
+
+    Restricted to a property with zero active Residents — an occupied
+    property's due still goes through the normal Resident payment +
+    Admin/Sub-admin approval flow; this is not a shortcut around that."""
+    if payment_method not in (PaymentMethod.MANUAL_CASH, PaymentMethod.MANUAL_UPI):
+        raise HTTPException(
+            status.HTTP_400_BAD_REQUEST, "Only MANUAL_CASH or MANUAL_UPI are valid for a manual settlement"
+        )
+
+    # CLAUDE.md Section 6 rule 3 names "payments" as needing rate
+    # limiting — same incr/expire/429 pattern as submit_payment, since
+    # this is the vacant-property counterpart to a Resident's payment.
+    await enforce_rate_limit(
+        f"due_manual_settlement:rate:{settled_by}",
+        _MANUAL_SETTLEMENT_MAX_PER_HOUR, _MANUAL_SETTLEMENT_RATE_WINDOW_SECONDS,
+        "Too many manual settlements — try again in an hour",
+    )
+
+    due = (
+        await db.execute(
+            select(MaintenanceDue)
+            .where(MaintenanceDue.id == due_id, MaintenanceDue.society_id == society_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if due is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Maintenance due not found in this society")
+    if due.status == MaintenanceDueStatus.PAID:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This due is already paid")
+
+    has_active_resident = (
+        await db.execute(
+            select(PropertyResident.id).where(
+                PropertyResident.property_id == due.property_id, PropertyResident.is_active.is_(True)
+            ).limit(1)
+        )
+    ).scalar_one_or_none() is not None
+    if has_active_resident:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "This property has an active Resident — settle this due through the normal payment flow instead",
+        )
+
+    # Folded in now, same as submission.py folding penalty into the
+    # paying Payment.amount at submission time — the ledger entry should
+    # reflect what was actually collected, including any accrued penalty.
+    total_amount = float(due.amount) + compute_penalty(due)
+
+    due.status = MaintenanceDueStatus.PAID
+    due.manually_settled_at = datetime.now(timezone.utc)
+    due.manually_settled_by = settled_by
+    due.manual_settlement_method = payment_method
+    due.manual_settlement_note = note
+
+    await ledger_service.post_vacant_due_settlement(db, society_id, due.id, total_amount, created_by=settled_by)
+
+    await db.commit()
+    await db.refresh(due)
     return due

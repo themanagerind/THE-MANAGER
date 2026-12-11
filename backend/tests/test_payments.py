@@ -8,7 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import (
-    HouseType, LocationType, MaintenanceDueStatus, RelationshipType, Role, UserStatus,
+    EntrySource, HouseType, LocationType, MaintenanceDueStatus, RelationshipType, Role, UserStatus,
 )
 from app.models.identity import Property, PropertyResident, SocietyLocation, User, UserRole
 from app.models.payments import MaintenanceDue, Payment, Wallet, WalletTransaction
@@ -43,6 +43,27 @@ async def _seed_resident_with_property(db_session: AsyncSession, society_id):
     await db_session.refresh(prop)
     await db_session.refresh(resident)
     return prop, resident
+
+
+async def _seed_vacant_property(db_session: AsyncSession, society_id, house_number="V-1", location_id=None) -> Property:
+    """No PropertyResident row at all — a genuinely vacant flat, the
+    exact case mark_due_paid_manually exists for (nobody can submit a
+    Payment against its due). Pass an existing location_id (e.g. when
+    seeding several vacant properties in the same society/test) to avoid
+    colliding with ux_location_society_type_name on a second "Wing V"."""
+    if location_id is None:
+        loc = SocietyLocation(society_id=society_id, name=f"Wing V-{uuid.uuid4().hex[:6]}", location_type=LocationType.WING)
+        db_session.add(loc)
+        await db_session.flush()
+        location_id = loc.id
+    prop = Property(
+        society_id=society_id, location_id=location_id, house_number=house_number,
+        house_type=HouseType.FLAT, floor_number=1, status="ACTIVE",
+    )
+    db_session.add(prop)
+    await db_session.commit()
+    await db_session.refresh(prop)
+    return prop
 
 
 async def _seed_due(
@@ -893,3 +914,200 @@ async def test_pending_approval_includes_resident_name_and_property(
     assert resp.status_code == 200
     assert resp.json()["items"][0]["resident_name"] == "Resident"
     assert resp.json()["items"][0]["property_house_number"] == "201"
+
+
+async def test_admin_can_mark_vacant_property_due_paid_manually(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: a vacant property (zero active Residents) has no
+    one who can submit a Payment for its due — this is Admin's
+    settlement path for that case."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH", "note": "Collected from owner at the gate"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "PAID"
+    assert body["manually_settled_by"] == str(admin_id)
+    assert body["manually_settled_at"] is not None
+    assert body["manual_settlement_method"] == "MANUAL_CASH"
+    assert body["manual_settlement_note"] == "Collected from owner at the gate"
+
+    await db_session.refresh(due)
+    assert due.status == MaintenanceDueStatus.PAID
+
+    entry = (
+        await db_session.execute(
+            select(AccountEntry).where(AccountEntry.related_maintenance_due_id == due.id)
+        )
+    ).scalar_one()
+    assert entry.source == EntrySource.VACANT_DUE_SETTLEMENT
+    assert entry.entry_type == "INCOME"
+    assert float(entry.amount) == 1500.0
+
+    # No Payment row was created — this never touches the Resident flow.
+    payments = (
+        await db_session.execute(select(Payment).where(Payment.maintenance_due_id == due.id))
+    ).scalars().all()
+    assert payments == []
+
+
+async def test_manual_settlement_folds_in_accrued_penalty(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(
+        db_session, society_id, prop.id, amount=1000.0, due_date=date.today() - timedelta(days=4),
+        penalty_enabled=True, penalty_per_day=25.0,
+    )
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+    entry = (
+        await db_session.execute(
+            select(AccountEntry).where(AccountEntry.related_maintenance_due_id == due.id)
+        )
+    ).scalar_one()
+    assert float(entry.amount) == 1100.0  # 1000 base + 4 * 25 penalty
+
+
+async def test_manual_settlement_rejected_when_property_has_active_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop, _resident = await _seed_resident_with_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH"},
+        headers=headers,
+    )
+    assert resp.status_code == 409
+
+
+async def test_manual_settlement_rejected_when_due_already_paid(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH"},
+        headers=headers,
+    )
+    assert resp.status_code == 409
+
+
+async def test_manual_settlement_rejects_non_manual_payment_method(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MOCK_ONLINE"},
+        headers=headers,
+    )
+    assert resp.status_code == 400
+
+
+@pytest.mark.parametrize("role", [Role.SUB_ADMIN, Role.MANAGER, Role.RESIDENT, Role.SECURITY_GUARD])
+async def test_manual_settlement_is_admin_only(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, role
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+
+    user = User(society_id=society_id, full_name=f"{role.value} User", mobile=f"9{uuid.uuid4().hex[:9]}", status=UserStatus.ACTIVE)
+    db_session.add(user)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=user.id, role=role, assigned_at=datetime.now(timezone.utc)))
+    await db_session.commit()
+
+    headers = auth_headers(user.id, society_id, role, [role])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH"},
+        headers=headers,
+    )
+    assert resp.status_code == 403
+
+
+async def test_manual_settlement_is_society_scoped(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_a = two_societies_with_admins["a"]["society_id"]
+    society_b = two_societies_with_admins["b"]["society_id"]
+    admin_b = two_societies_with_admins["b"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_a)
+    due = await _seed_due(db_session, society_a, prop.id, amount=1500.0)
+
+    headers = auth_headers(admin_b, society_b, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_CASH"},
+        headers=headers,
+    )
+    assert resp.status_code == 404
+
+
+async def test_manual_settlement_is_rate_limited(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+
+    loc = SocietyLocation(society_id=society_id, name="Wing RL", location_type=LocationType.WING)
+    db_session.add(loc)
+    await db_session.commit()
+    await db_session.refresh(loc)
+
+    statuses = []
+    for i in range(21):
+        prop = await _seed_vacant_property(db_session, society_id, house_number=f"RL-{i}", location_id=loc.id)
+        due = await _seed_due(db_session, society_id, prop.id, amount=100.0)
+        resp = await client.post(
+            f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+            json={"payment_method": "MANUAL_CASH"},
+            headers=headers,
+        )
+        statuses.append(resp.status_code)
+
+    assert statuses.count(200) == 20
+    assert statuses[-1] == 429

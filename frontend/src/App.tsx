@@ -117,6 +117,10 @@ export function App() {
             <Route path="/subadmin/proposals" element={<ResidentProposals />} />
             <Route path="/subadmin/expense-bills" element={<SubAdminExpenseBills />} />
             <Route path="/subadmin/reports" element={<SubAdminReports />} />
+            {/* Same component as Admin's — posting/listing is now role-gated
+                to ADMIN and SUB_ADMIN both, and the page has no Admin-only
+                action to hide. */}
+            <Route path="/subadmin/notices" element={<AdminNotices />} />
           </Route>
 
           <Route element={<ProtectedRoute allow={["MANAGER"]} />}>

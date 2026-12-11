@@ -9,11 +9,13 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.security import CurrentUser, require_role
-from app.models.enums import Role, VisitorStatus
+from app.models.enums import Role, VisitorStatus, WalkInRequestStatus
 from app.models.identity import PropertyResident
 from app.schemas.pagination import Page, Pagination, pagination_params
 from app.schemas.visitor import (
     FlatLookupOut,
+    GuardFlatListOut,
+    GuardFlatOut,
     GuardVisitorOut,
     VisitorLogOut,
     VisitorOut,
@@ -100,8 +102,8 @@ async def guard_view(
     return [
         GuardVisitorOut(
             id=v.id, property_house_number=house_number, visitor_name=v.visitor_name,
-            visitor_mobile=v.visitor_mobile, visit_date=v.visit_date, status=v.status,
-            approval_type=v.approval_type, currently_inside=currently_inside,
+            visitor_mobile=v.visitor_mobile, visit_date=v.visit_date, created_at=v.created_at,
+            status=v.status, approval_type=v.approval_type, currently_inside=currently_inside,
         )
         for v, house_number, currently_inside in rows
     ]
@@ -126,8 +128,8 @@ async def guard_mark_entry(
     currently_inside = await visitor_service.is_currently_inside(db, visitor.id)
     return GuardVisitorOut(
         id=visitor.id, property_house_number="", visitor_name=visitor.visitor_name,
-        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, status=visitor.status,
-        approval_type=visitor.approval_type, currently_inside=currently_inside,
+        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, created_at=visitor.created_at,
+        status=visitor.status, approval_type=visitor.approval_type, currently_inside=currently_inside,
     )
 
 
@@ -145,8 +147,8 @@ async def guard_mark_exit(
     currently_inside = await visitor_service.is_currently_inside(db, visitor.id)
     return GuardVisitorOut(
         id=visitor.id, property_house_number="", visitor_name=visitor.visitor_name,
-        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, status=visitor.status,
-        approval_type=visitor.approval_type, currently_inside=currently_inside,
+        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, created_at=visitor.created_at,
+        status=visitor.status, approval_type=visitor.approval_type, currently_inside=currently_inside,
     )
 
 
@@ -207,6 +209,25 @@ async def get_visitor_log_photo(
     return FileResponse(path)
 
 
+@router.get("/guard-flats", response_model=GuardFlatListOut)
+async def guard_list_flats(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
+) -> GuardFlatListOut:
+    """User-requested: the walk-in form's flat/house-number field is a
+    dropdown sourced from this instead of free-typed text, labeled by the
+    society's own structure_type. Each flat's visitor rule comes back
+    already computed, so selecting one shows the rule immediately."""
+    structure_type, flats = await visitor_service.list_flats_for_guard(db, current.society_id)
+    return GuardFlatListOut(
+        structure_type=structure_type,
+        flats=[
+            GuardFlatOut(property_id=pid, house_number=house_number, requires_pre_approval_warning=warning)
+            for pid, house_number, warning in flats
+        ],
+    )
+
+
 @router.get("/flat-lookup", response_model=FlatLookupOut)
 async def guard_flat_lookup(
     house_number: Annotated[str, Query(max_length=50)],
@@ -214,11 +235,13 @@ async def guard_flat_lookup(
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
 ) -> FlatLookupOut:
     """User-requested: live check while the Guard types a flat number for
-    a walk-in visitor — surfaces only a yes/no warning (Section 21 data
-    boundary: no resident name/mobile/other PII) when that flat's
-    Resident has opted into "only pre-approved visitors". Doesn't block
-    anything — the Guard still proceeds to /walk-in as normal either way,
-    which still waits on the same Allow/Deny push it always has."""
+    a walk-in visitor — surfaces only a yes/no flag (Section 21 data
+    boundary: no resident name/mobile/other PII) for whether that flat's
+    Resident(s) have opted into "only pre-approved visitors". This is
+    now the actual rule /walk-in enforces, not just a cosmetic warning:
+    True means the Guard's submission will wait on the Resident's
+    Allow/Deny push as before; False means it lets the visitor in
+    immediately with no further wait."""
     prop, warning = await visitor_service.lookup_flat_for_guard(db, current.society_id, house_number)
     return FlatLookupOut(property_id=prop.id, house_number=prop.house_number, requires_pre_approval_warning=warning)
 
@@ -229,21 +252,28 @@ async def guard_create_walk_in(
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
     house_number: Annotated[str, Form(max_length=50)],
     visitor_name: Annotated[str, Form(max_length=150)],
+    visitor_mobile: Annotated[str | None, Form(max_length=15)] = None,
     photo: Annotated[UploadFile | None, File()] = None,
     latitude: Annotated[float | None, Form()] = None,
     longitude: Annotated[float | None, Form()] = None,
 ) -> WalkInRequestOut:
     """User-requested "bell": Guard has a walk-in visitor with no prior
-    pre-approval — every active Resident on that flat gets a repeated
-    Allow/Deny push until one responds (visitor_service.spawn_walk_in_
-    notification_loop) or it expires. The Guard's live in-app camera
-    photo + GPS fix (both optional) are captured here, since the Guard
-    already has the visitor in front of them while filling this form."""
+    pre-approval. If the flat's Resident(s) require pre-approved visitors
+    only, every active Resident on that flat gets a repeated Allow/Deny
+    push until one responds (visitor_service.spawn_walk_in_notification_
+    loop) or it expires — unchanged. Otherwise (the flat allows all
+    visitors — the default) create_walk_in_request has already let the
+    visitor in immediately, so there's nothing left to wait on. The
+    Guard's live in-app camera photo + GPS fix (both optional) are
+    captured here, since the Guard already has the visitor in front of
+    them while filling this form."""
     photo_key = await upload_service.save_visitor_photo(photo, current.user_id) if photo is not None else None
     request, house_number, resident_ids = await visitor_service.create_walk_in_request(
-        db, current.society_id, current.user_id, house_number, visitor_name, photo_key, latitude, longitude
+        db, current.society_id, current.user_id, house_number, visitor_name,
+        visitor_mobile=visitor_mobile, photo_key=photo_key, latitude=latitude, longitude=longitude,
     )
-    visitor_service.spawn_walk_in_notification_loop(request.id, resident_ids, request.visitor_name, house_number)
+    if request.status == WalkInRequestStatus.PENDING:
+        visitor_service.spawn_walk_in_notification_loop(request.id, resident_ids, request.visitor_name, house_number)
     return WalkInRequestOut(
         id=request.id, property_house_number=house_number, visitor_name=request.visitor_name,
         status=request.status, created_at=request.created_at, has_photo=photo_key is not None,
