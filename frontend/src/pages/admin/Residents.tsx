@@ -9,6 +9,10 @@ import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import type { RelationshipType } from "@/types/enums";
 
+function houseList(r: ResidentOut): string {
+  return r.house_numbers.length > 0 ? r.house_numbers.join(", ") : "—";
+}
+
 export function AdminResidents() {
   const queryClient = useQueryClient();
   const [linkingResident, setLinkingResident] = useState<ResidentOut | null>(null);
@@ -69,6 +73,7 @@ export function AdminResidents() {
             keyFor={(r) => r.id}
             columns={[
               { header: "Name", render: (r) => r.full_name },
+              { header: "House", render: (r) => houseList(r) },
               { header: "Mobile", render: (r) => r.mobile },
               { header: "Email", render: (r) => r.email ?? "—" },
               {
@@ -107,6 +112,7 @@ export function AdminResidents() {
             keyFor={(r) => r.id}
             columns={[
               { header: "Name", render: (r) => r.full_name },
+              { header: "House", render: (r) => houseList(r) },
               { header: "Mobile", render: (r) => r.mobile },
               { header: "Email", render: (r) => r.email ?? "—" },
               {
@@ -220,6 +226,7 @@ function ResidentHousesModal({
       setError(null);
       void queryClient.invalidateQueries({ queryKey: linksQueryKey });
       void queryClient.invalidateQueries({ queryKey: ["admin", "properties"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "residents", "active"] });
     },
     onError: (e) => setError(apiErrorMessage(e, "Couldn't unlink.")),
   });

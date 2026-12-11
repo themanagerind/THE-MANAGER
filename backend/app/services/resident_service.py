@@ -153,6 +153,30 @@ async def list_residents(db: AsyncSession, society_id: uuid.UUID, status_filter:
     ).scalars().all()
 
 
+async def active_house_numbers(
+    db: AsyncSession, society_id: uuid.UUID, resident_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, list[str]]:
+    """Each resident's actively linked flat/house numbers, in one query."""
+    if not resident_ids:
+        return {}
+    rows = (
+        await db.execute(
+            select(PropertyResident.resident_id, Property.house_number)
+            .join(Property, Property.id == PropertyResident.property_id)
+            .where(
+                PropertyResident.society_id == society_id,
+                PropertyResident.resident_id.in_(resident_ids),
+                PropertyResident.is_active.is_(True),
+            )
+            .order_by(Property.house_number)
+        )
+    ).all()
+    houses: dict[uuid.UUID, list[str]] = {}
+    for resident_id, house_number in rows:
+        houses.setdefault(resident_id, []).append(house_number)
+    return houses
+
+
 async def list_residents_by_location(db: AsyncSession, society_id: uuid.UUID, location_id: uuid.UUID) -> list[User]:
     """Every ACTIVE resident currently linked (active PropertyResident) to
     a property under this Wing/Row — powers the Assign Sub-admin page's

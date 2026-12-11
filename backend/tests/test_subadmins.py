@@ -71,6 +71,41 @@ async def test_list_residents_filters_by_status(client: AsyncClient, db_session:
     assert ids == {str(seeded["resident"].id)}
 
 
+async def test_resident_lists_include_active_house_numbers(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed_admin_and_resident(db_session)
+    society_id = seeded["society"].id
+    houses = [
+        Property(
+            society_id=society_id, location_id=seeded["wing_a"].id, house_number=number,
+            house_type=HouseType.FLAT, floor_number=1, status="ACTIVE",
+        )
+        for number in ("A-102", "A-101", "A-103")
+    ]
+    db_session.add_all(houses)
+    await db_session.flush()
+
+    def link(user, house, active):
+        return PropertyResident(
+            society_id=society_id, property_id=house.id, resident_id=user.id,
+            relationship_type=RelationshipType.OWNER, is_active=active, created_at=datetime.now(timezone.utc),
+        )
+
+    db_session.add_all([
+        link(seeded["resident"], houses[0], True),
+        link(seeded["resident"], houses[1], True),
+        link(seeded["resident"], houses[2], False),  # ended link — not shown
+        link(seeded["pending_resident"], houses[2], True),
+    ])
+    await db_session.commit()
+    headers = auth_headers(seeded["admin"].id, society_id, Role.ADMIN, [Role.ADMIN])
+
+    resp = await client.get("/api/v1/residents", params={"status": "ACTIVE"}, headers=headers)
+    assert [r["house_numbers"] for r in resp.json()] == [["A-101", "A-102"]]
+
+    resp = await client.get("/api/v1/residents/pending", headers=headers)
+    assert [r["house_numbers"] for r in resp.json()] == [["A-103"]]
+
+
 async def test_list_residents_requires_admin(client: AsyncClient, db_session: AsyncSession):
     seeded = await _seed_admin_and_resident(db_session)
     headers = auth_headers(seeded["resident"].id, seeded["society"].id, Role.RESIDENT, [Role.RESIDENT])
