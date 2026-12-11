@@ -24,7 +24,7 @@ from app.schemas.property import (
     SocietyLocationCreateIn,
     SocietyLocationUpdateIn,
 )
-from app.schemas.society import SocietyCreateIn, SocietySignupIn, SocietyUpdateIn
+from app.schemas.society import SocietyCreateIn, SocietyUpdateIn
 from app.schemas.resident import SocietyResidentOut
 from app.services import property_service, resident_service
 
@@ -430,52 +430,6 @@ async def search_societies_by_name(db: AsyncSession, query: str, client_ip: str)
             .limit(_SEARCH_RESULT_LIMIT)
         )
     ).scalars().all()
-
-
-async def signup_society_and_admin(db: AsyncSession, body: SocietySignupIn) -> tuple[Society, User]:
-    existing = (
-        await db.execute(select(Society).where(Society.code == body.society_code))
-    ).scalar_one_or_none()
-    if existing is not None:
-        raise HTTPException(status.HTTP_409_CONFLICT, "Society code already in use")
-
-    society = Society(
-        name=body.society_name,
-        code=body.society_code,
-        status=SocietyStatus.PENDING,
-        address=body.address,
-        city=body.city,
-        state=body.state,
-        pincode=body.pincode,
-    )
-    db.add(society)
-    await db.flush()  # get society.id without committing yet
-
-    admin = User(
-        society_id=society.id,
-        full_name=body.admin_full_name,
-        mobile=body.admin_mobile,
-        email=body.admin_email,
-        status=UserStatus.PENDING,
-    )
-    db.add(admin)
-    await db.flush()
-
-    # Role row created now, but login is gated on User.status == ACTIVE
-    # regardless (get_current_user / resolve_login) — see Auth module.
-    db.add(
-        UserRole(
-            user_id=admin.id,
-            role=Role.ADMIN,
-            assigned_by=None,  # self-signup, not assigned by another user
-            assigned_at=datetime.now(timezone.utc),
-        )
-    )
-
-    await db.commit()
-    await db.refresh(society)
-    await db.refresh(admin)
-    return society, admin
 
 
 #: Platform-wide and only ever grows (every society onboarded, ever) — same

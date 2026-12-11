@@ -14,39 +14,13 @@ from app.schemas.property import SocietyLocationCreateIn
 _EXPECTED_LOCATION_TYPE = {HouseType.FLAT: LocationType.WING, HouseType.BUNGALOW: LocationType.ROW}
 
 
-class SocietySignupIn(BaseModel):
-    """Admin self-signup for a new society (Section 26: Admin approval flow).
-    Creates the Society (PENDING) and the Admin user (PENDING) together —
-    both wait for Platform Owner approval before either becomes usable."""
-
-    # max_length matches the Society/User models' VARCHAR columns — audit
-    # fix: without these, an oversized value used to pass Pydantic
-    # validation and crash with a raw 500 at the DB insert instead of a
-    # clean 422.
-    society_name: str = Field(max_length=200)
-    society_code: str = Field(max_length=50)
-    address: str | None = None
-    city: str | None = Field(default=None, max_length=100)
-    state: str | None = Field(default=None, max_length=100)
-    pincode: str | None = Field(default=None, max_length=10)
-
-    admin_full_name: str = Field(max_length=150)
-    admin_mobile: str = Field(max_length=15)
-    admin_email: str | None = Field(default=None, max_length=255)
-
-
-class SocietySignupOut(BaseModel):
-    society_id: uuid.UUID
-    admin_user_id: uuid.UUID
-    message: str = "Submitted — awaiting Platform Owner approval"
-
-
 class SocietyCreateIn(BaseModel):
     """Platform Owner creates a society directly from their dashboard —
-    the only way a society comes into existence now (SocietySignupIn's
-    bundled self-service flow above stays for API compatibility but isn't
-    linked from the signup page anymore). Goes straight to ACTIVE: the
-    Platform Owner creating it IS the approval.
+    the ONLY way a society comes into existence (the old public
+    POST /societies/signup self-registration was removed, user-requested
+    2026-12-11, so nobody can create a society — or an Admin for one —
+    without the Platform Owner). Goes straight to ACTIVE: the Platform
+    Owner creating it IS the approval.
 
     `code` is never client-supplied — society_service.create_society
     auto-generates one and guarantees uniqueness, so two societies can
