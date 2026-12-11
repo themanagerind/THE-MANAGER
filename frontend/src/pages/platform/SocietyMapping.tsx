@@ -137,6 +137,7 @@ export function SocietyMapping() {
           locations={locations}
           locationsQueryKey={locationsQueryKey}
           structureType={society?.structure_type}
+          properties={propertiesQuery.data ?? []}
         />
       )}
 
@@ -183,8 +184,11 @@ export function SocietyMapping() {
 }
 
 function LocationsStep({
-  societyId, locations, locationsQueryKey, structureType,
-}: { societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[]; structureType: HouseType | undefined }) {
+  societyId, locations, locationsQueryKey, structureType, properties,
+}: {
+  societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[];
+  structureType: HouseType | undefined; properties: PropertyOut[];
+}) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -215,7 +219,13 @@ function LocationsStep({
       {locations.length > 0 && (
         <ul className="space-y-1">
           {locations.map((l) => (
-            <LocationRow key={l.id} societyId={societyId} location={l} locationsQueryKey={locationsQueryKey} />
+            <LocationRow
+              key={l.id} societyId={societyId} location={l} locationsQueryKey={locationsQueryKey}
+              unitNumbers={properties
+                .filter((p) => p.location_id === l.id)
+                .map((p) => p.house_number)
+                .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))}
+            />
           ))}
         </ul>
       )}
@@ -236,8 +246,8 @@ function LocationsStep({
 }
 
 function LocationRow({
-  societyId, location, locationsQueryKey,
-}: { societyId: string; location: SocietyLocationOut; locationsQueryKey: unknown[] }) {
+  societyId, location, locationsQueryKey, unitNumbers,
+}: { societyId: string; location: SocietyLocationOut; locationsQueryKey: unknown[]; unitNumbers: string[] }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(location.name);
@@ -272,7 +282,16 @@ function LocationRow({
     return (
       <li className="text-sm text-ink flex items-center gap-2 px-3 py-2 border border-line rounded">
         <span className="text-xs text-navy-muted w-10 shrink-0">{location.location_type === "WING" ? "Wing" : "Row"}</span>
-        <span className="flex-1">{location.name}</span>
+        <span className="flex-1 min-w-0">
+          {location.name}
+          <span className="block text-xs text-navy-muted truncate">
+            {unitNumbers.length === 0
+              ? `No ${location.location_type === "WING" ? "flats" : "houses"} yet`
+              : `${unitNumbers.length} ${location.location_type === "WING" ? "flat(s)" : "house(s)"}: ` +
+                unitNumbers.slice(0, 6).join(", ") +
+                (unitNumbers.length > 6 ? ", …" : "")}
+          </span>
+        </span>
         <button
           type="button"
           onClick={() => { setName(location.name); setError(null); setEditing(true); }}
