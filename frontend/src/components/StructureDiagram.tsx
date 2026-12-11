@@ -1,3 +1,4 @@
+import { useEffect, useRef, useState } from "react";
 import type { SocietyLocationOut } from "@/api/societies";
 import type { PropertyOut } from "@/api/properties";
 
@@ -77,18 +78,45 @@ function gridColumns(count: number, boxW: number): number {
  * clicking a flat/house calls it back with the location (and floor, for a
  * Wing) so a caller like the Society Mapping page can jump straight to
  * editing it.
+ *
+ * User-requested: a Resident/Admin/Sub-admin's own view of this used to
+ * always render every Wing/Row in the society at once, which reads as
+ * overwhelming noise when all they actually care about is their own
+ * flat's building. `defaultLocationId` (the viewer's own Wing/Row, when
+ * known) switches this to a single-location view with a dropdown to pick
+ * any other one — omit it (Platform Owner's full overview, Signup's unit
+ * picker) to keep showing everything at once, unchanged.
  */
 export function StructureDiagram({
-  locations, properties, onSelectUnit,
+  locations, properties, onSelectUnit, defaultLocationId,
 }: {
   locations: SocietyLocationOut[];
   properties: PropertyOut[];
   onSelectUnit?: (locationId: string, floorNumber: number | null) => void;
+  defaultLocationId?: string;
 }) {
-  const wings = sortLocations(locations.filter((l) => l.location_type === "WING"));
-  const rows = sortLocations(locations.filter((l) => l.location_type === "ROW"));
+  const scoped = defaultLocationId !== undefined;
+  const [selectedLocationId, setSelectedLocationId] = useState<string | undefined>(defaultLocationId);
+  // Same "don't fight a later manual choice" guard as useActiveProperty's
+  // own default-selection effect — defaultLocationId can arrive after
+  // mount (the caller's own query resolving), but must never override a
+  // selection the viewer already made from the dropdown.
+  const appliedDefaultRef = useRef(false);
+  useEffect(() => {
+    if (appliedDefaultRef.current || !defaultLocationId) return;
+    setSelectedLocationId(defaultLocationId);
+    appliedDefaultRef.current = true;
+  }, [defaultLocationId]);
 
-  if (wings.length === 0 && rows.length === 0) {
+  const allSorted = sortLocations(locations);
+  const visibleLocations = scoped && selectedLocationId
+    ? locations.filter((l) => l.id === selectedLocationId)
+    : locations;
+
+  const wings = sortLocations(visibleLocations.filter((l) => l.location_type === "WING"));
+  const rows = sortLocations(visibleLocations.filter((l) => l.location_type === "ROW"));
+
+  if (locations.length === 0) {
     return <p className="text-sm text-navy-muted">Nothing mapped yet.</p>;
   }
 
@@ -97,32 +125,50 @@ export function StructureDiagram({
 
   return (
     <div className="space-y-3">
-      <div className="space-y-6 overflow-x-auto pb-1">
-        {wingGroups.map((group) => (
-          <div key={group[0].id} className="flex flex-wrap gap-8 items-end">
-            {group.map((w) => (
-              <BuildingCard
-                key={w.id}
-                wing={w}
-                properties={properties.filter((p) => p.location_id === w.id)}
-                onSelectUnit={onSelectUnit}
-              />
+      {scoped && (
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">Wing / Row</label>
+          <select
+            value={selectedLocationId ?? ""}
+            onChange={(e) => setSelectedLocationId(e.target.value)}
+            className="px-3 py-1.5 border border-line rounded text-sm bg-white focus:border-navy"
+          >
+            {allSorted.map((l) => (
+              <option key={l.id} value={l.id}>{l.name}</option>
             ))}
-          </div>
-        ))}
-        {rowGroups.map((group) => (
-          <div key={group[0].id} className="flex flex-wrap gap-8 items-end">
-            {group.map((r) => (
-              <RowCard
-                key={r.id}
-                row={r}
-                properties={properties.filter((p) => p.location_id === r.id)}
-                onSelectUnit={onSelectUnit}
-              />
-            ))}
-          </div>
-        ))}
-      </div>
+          </select>
+        </div>
+      )}
+      {wings.length === 0 && rows.length === 0 ? (
+        <p className="text-sm text-navy-muted">Nothing mapped yet for this selection.</p>
+      ) : (
+        <div className="space-y-6 overflow-x-auto pb-1">
+          {wingGroups.map((group) => (
+            <div key={group[0].id} className="flex flex-wrap gap-8 items-end">
+              {group.map((w) => (
+                <BuildingCard
+                  key={w.id}
+                  wing={w}
+                  properties={properties.filter((p) => p.location_id === w.id)}
+                  onSelectUnit={onSelectUnit}
+                />
+              ))}
+            </div>
+          ))}
+          {rowGroups.map((group) => (
+            <div key={group[0].id} className="flex flex-wrap gap-8 items-end">
+              {group.map((r) => (
+                <RowCard
+                  key={r.id}
+                  row={r}
+                  properties={properties.filter((p) => p.location_id === r.id)}
+                  onSelectUnit={onSelectUnit}
+                />
+              ))}
+            </div>
+          ))}
+        </div>
+      )}
       <Legend />
     </div>
   );
