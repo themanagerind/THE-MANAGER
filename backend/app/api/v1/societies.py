@@ -27,8 +27,6 @@ from app.schemas.society import (
     SocietyOut,
     SocietyReportOut,
     SocietySearchResultOut,
-    SocietySignupIn,
-    SocietySignupOut,
     SocietyStatusUpdateIn,
     SocietyUpdateIn,
 )
@@ -104,16 +102,6 @@ async def list_locations_public(
     Floor/Flat steps), same ACTIVE-society-only gate."""
     locations = await society_service.list_public_locations(db, society_id)
     return [SocietyLocationOut.model_validate(loc) for loc in locations]
-
-
-@router.post("/signup", response_model=SocietySignupOut)
-async def signup(
-    body: SocietySignupIn, db: Annotated[AsyncSession, Depends(get_db)]
-) -> SocietySignupOut:
-    """Public — no auth required. Creates a PENDING society + PENDING Admin
-    together; both wait for Platform Owner approval (Section 26)."""
-    society, admin = await society_service.signup_society_and_admin(db, body)
-    return SocietySignupOut(society_id=society.id, admin_user_id=admin.id)
 
 
 @router.get("", response_model=list[SocietyOut])

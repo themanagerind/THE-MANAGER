@@ -1477,3 +1477,19 @@ async def test_lowercase_or_dictated_names_are_stored_in_capitals(client: AsyncC
         headers=headers,
     )
     assert [p["house_number"] for p in resp.json()] == ["B 2-1"]
+
+
+async def test_public_society_self_signup_is_gone(client: AsyncClient, db_session: AsyncSession):
+    """User-requested (2026-12-11): the old public POST /societies/signup let
+    anyone create a PENDING society plus its Admin with no mapping at all.
+    It was removed — only the Platform Owner creates societies now."""
+    resp = await client.post(
+        "/api/v1/societies/signup",
+        json={
+            "society_name": "Rogue Society", "society_code": "ROGUE1",
+            "admin_full_name": "Rogue Admin", "admin_mobile": "9811111111",
+        },
+    )
+    assert resp.status_code in (404, 405)
+    created = (await db_session.execute(select(Society).where(Society.code == "ROGUE1"))).scalar_one_or_none()
+    assert created is None

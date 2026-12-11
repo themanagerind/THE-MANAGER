@@ -21,9 +21,9 @@ function propertyLabel(p: PropertyOut): string {
   return `${p.house_number.toUpperCase()} (${kind}${floor})${p.is_occupied ? " — occupied" : ""}`;
 }
 
-/** Admin signup's unit link (Section 4 dual-role — every Admin CAN be
- * ADMIN+RESIDENT, but picking a unit is optional, not asked as a yes/no
- * question): a real address-like Wing/Row -> Floor -> Flat cascade
+/** Admin signup's unit link (Section 4 dual-role ADMIN+RESIDENT —
+ * required, user-requested 2026-12-11, so a society that hasn't been
+ * mapped yet can't get an Admin): a real address-like Wing/Row -> Floor -> Flat cascade
  * instead of one long "house_number (Flat, Floor N)" list, since an
  * Admin picks their own unit before there's any occupancy history to
  * make that list meaningful. A Row (Bungalow) has no floor step — its
@@ -184,11 +184,10 @@ export function Signup() {
   const [propertyId, setPropertyId] = useState("");
   const [relationshipType, setRelationshipType] = useState<RelationshipType>("OWNER");
 
-  // Admin: optional (Section 4 dual-role — every Admin CAN be ADMIN+
-  // RESIDENT, user-requested change from mandatory) — picks a real unit
-  // already on record, same as Resident above, via the Wing/Row -> Floor
-  // -> Flat cascade (UnitPicker), or skips it and links one later from
-  // the Properties page instead.
+  // Admin: required (Section 4 dual-role ADMIN+RESIDENT, user-requested
+  // 2026-12-11) — picks their own unit already on record, same as Resident
+  // above, via the Wing/Row -> Floor -> Flat cascade (UnitPicker). No
+  // mapping yet means no Admin signup.
   const [existingPropertyId, setExistingPropertyId] = useState("");
   const [existingRelationshipType, setExistingRelationshipType] = useState<RelationshipType>("OWNER");
 
@@ -275,11 +274,8 @@ export function Signup() {
       } else {
         await adminsApi.signup({
           ...body,
-          // Optional — only sent when the Admin actually picked a unit;
-          // they can link one later from the Properties page instead.
-          ...(existingPropertyId
-            ? { existing_property_id: existingPropertyId, existing_property_relationship: existingRelationshipType }
-            : {}),
+          existing_property_id: existingPropertyId,
+          existing_property_relationship: existingRelationshipType,
         });
       }
       setStep("done");
@@ -290,12 +286,11 @@ export function Signup() {
     }
   }
 
-  // Resident still must pick their house; Admin's unit link is optional
-  // (user-requested) — nothing about property gates their submit.
+  // Both roles must pick their own house (Admin: user-requested 2026-12-11).
   const canSubmit =
     fullName.trim().length > 0 &&
     MOBILE_RE.test(mobile) &&
-    (role === "RESIDENT" ? propertyId.length > 0 : true);
+    (role === "RESIDENT" ? propertyId.length > 0 : existingPropertyId.length > 0);
 
   return (
     <div className="min-h-screen flex items-center justify-center bg-paper px-4">
@@ -434,17 +429,16 @@ export function Signup() {
 
             {role === "ADMIN" && (
               <div className="border border-line rounded p-3 space-y-3">
-                <label className="block text-sm text-navy-muted">Link your unit (optional)</label>
+                <label className="block text-sm text-navy-muted">Your house</label>
                 <p className="text-xs text-navy-muted">
-                  You can skip this and link a unit anytime later from your Admin dashboard's
-                  Properties page instead.
+                  Pick the flat/house you live in — required to sign up as Admin.
                 </p>
                 {propertiesLoading && <p className="text-sm text-navy-muted">Loading properties…</p>}
                 {propertiesError && <p className="text-sm text-danger">{propertiesError}</p>}
                 {!propertiesLoading && !propertiesError && (locations.length === 0 || properties.length === 0) && (
-                  <p className="text-xs text-navy-muted">
-                    This society's Wings/Rows and flats/houses haven't been mapped yet — nothing to
-                    pick from right now, that's fine, skip ahead.
+                  <p className="text-sm text-danger">
+                    This society's Wings/Rows and flats/houses haven't been mapped yet, so you can't sign
+                    up as its Admin right now. Ask the Super Admin to map the society first.
                   </p>
                 )}
                 {locations.length > 0 && properties.length > 0 && (

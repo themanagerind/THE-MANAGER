@@ -86,27 +86,27 @@ async def test_admin_signup_rejects_non_active_society(client: AsyncClient, db_s
     assert resp.status_code == 409
 
 
-async def test_admin_signup_without_property_succeeds_admin_only(client: AsyncClient, db_session: AsyncSession):
-    """Property selection is optional (user-requested) — signup with
-    neither field succeeds, and the Admin gets ADMIN only, no RESIDENT
-    role/PropertyResident link, until they self-link one later."""
+async def test_admin_signup_requires_picking_a_house(client: AsyncClient, db_session: AsyncSession):
+    """User-requested (2026-12-11): picking a house is required, so an
+    Admin can't sign up for a society that hasn't been mapped yet."""
     society, _ = await _seed_active_society_with_property(db_session)
     resp = await client.post(
         "/api/v1/admins/signup",
         json={"full_name": "New Admin", "mobile": "9810000003", "society_id": str(society.id)},
     )
-    assert resp.status_code == 200
-    admin_id = uuid.UUID(resp.json()["id"])
+    assert resp.status_code == 422
 
-    roles = (
-        await db_session.execute(select(UserRole.role).where(UserRole.user_id == admin_id, UserRole.revoked_at.is_(None)))
-    ).scalars().all()
-    assert set(roles) == {Role.ADMIN}
-
-    link = (
-        await db_session.execute(select(PropertyResident).where(PropertyResident.resident_id == admin_id))
-    ).scalar_one_or_none()
-    assert link is None
+    # A house id that isn't in this society is rejected too, and nothing is created.
+    resp = await client.post(
+        "/api/v1/admins/signup",
+        json={
+            "full_name": "New Admin", "mobile": "9810000003", "society_id": str(society.id),
+            "existing_property_id": str(uuid.uuid4()), "existing_property_relationship": "OWNER",
+        },
+    )
+    assert resp.status_code == 404
+    created = (await db_session.execute(select(User).where(User.mobile == "9810000003"))).scalar_one_or_none()
+    assert created is None
 
 
 async def test_admin_signup_succeeds_for_active_society(client: AsyncClient, db_session: AsyncSession):
