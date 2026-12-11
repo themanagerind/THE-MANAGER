@@ -18,7 +18,7 @@ import { Button } from "@/components/Button";
  */
 export function AssignSubAdmin() {
   const queryClient = useQueryClient();
-  const [locationIds, setLocationIds] = useState<string[]>([]);
+  const [pickedLocationIds, setLocationIds] = useState<string[]>([]);
   const [residentId, setResidentId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -34,20 +34,26 @@ export function AssignSubAdmin() {
     queryFn: () => subadminsApi.listAll().then((r) => r.data),
   });
 
-  // Union of residents across every selected Wing/Row, deduped — a
-  // resident living in any one of them is a reasonable pick to
-  // administer the combined scope.
+  // A Wing/Row that got a Sub-admin since it was ticked (e.g. by the
+  // previous assignment on this page) drops out of the selection —
+  // otherwise it stays ticked-but-disabled and gets sent again, and the
+  // backend rejects the whole request because of it.
+  const assignedLocationIds = new Set((assignmentsQuery.data ?? []).map((a) => a.location_id));
+  const locationIds = pickedLocationIds.filter((id) => !assignedLocationIds.has(id));
+
+  // Residents are listed from ONE Wing/Row at a time — by default the
+  // (first) one being assigned, so the pick is someone living there. If
+  // nobody lives there yet, the Admin switches this to another Wing/Row
+  // and picks the Sub-admin from its residents instead.
+  const [fromLocationId, setFromLocationId] = useState("");
+  const residentsFromId = fromLocationId || locationIds[0] || "";
   const residentsQuery = useQuery({
-    queryKey: ["admin", "residents", "by-location", [...locationIds].sort().join(",")],
-    queryFn: async () => {
-      const lists = await Promise.all(locationIds.map((id) => residentsApi.byLocation(id).then((r) => r.data)));
-      const byId = new Map<string, ResidentOut>();
-      for (const list of lists) {
-        for (const r of list) byId.set(r.id, r);
-      }
-      return [...byId.values()].sort((a, b) => a.full_name.localeCompare(b.full_name));
-    },
-    enabled: locationIds.length > 0,
+    queryKey: ["admin", "residents", "by-location", residentsFromId],
+    queryFn: () =>
+      residentsApi
+        .byLocation(residentsFromId)
+        .then((r) => [...r.data].sort((a, b) => a.full_name.localeCompare(b.full_name))),
+    enabled: !!residentsFromId,
   });
 
   const assign = useMutation({
@@ -58,6 +64,8 @@ export function AssignSubAdmin() {
       setSuccess(`${resident?.full_name ?? "Resident"} is now Sub-admin of ${names}.`);
       setError(null);
       setResidentId("");
+      setLocationIds([]);
+      setFromLocationId("");
       void queryClient.invalidateQueries({ queryKey: assignmentsQueryKey });
     },
     onError: (e) => {
@@ -86,10 +94,9 @@ export function AssignSubAdmin() {
   const sortedLocations = [...locations].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
   );
-  const assignedLocationIds = new Set((assignmentsQuery.data ?? []).map((a) => a.location_id));
-
   function toggleLocation(id: string, checked: boolean) {
     setLocationIds((prev) => (checked ? [...prev, id] : prev.filter((existing) => existing !== id)));
+    setFromLocationId("");
     setResidentId("");
     setError(null);
     setSuccess(null);
@@ -137,13 +144,25 @@ export function AssignSubAdmin() {
 
         {locationIds.length > 0 && (
           <div>
-            <label className="block text-sm text-navy-muted mb-1">Resident</label>
+            <label className="block text-sm text-navy-muted mb-1">Resident — from</label>
+            <select
+              value={residentsFromId}
+              onChange={(e) => { setFromLocationId(e.target.value); setResidentId(""); }}
+              className="w-full mb-2 px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+            >
+              {sortedLocations.map((l) => (
+                <option key={l.id} value={l.id}>{locationLabel(l)}</option>
+              ))}
+            </select>
             {residentsQuery.isLoading && <Loader />}
             {residentsQuery.isError && (
               <ErrorState message="Couldn't load residents." onRetry={() => residentsQuery.refetch()} />
             )}
             {residentsQuery.data && residentsQuery.data.length === 0 && (
-              <p className="text-xs text-navy-muted">No residents are linked to a property in this Wing/Row yet.</p>
+              <p className="text-xs text-navy-muted">
+                No residents live in {locationLabel(locations.find((l) => l.id === residentsFromId))} yet — choose
+                another Wing/Row in &quot;Resident — from&quot; to pick the Sub-admin from its residents.
+              </p>
             )}
             {residentsQuery.data && residentsQuery.data.length > 0 && (
               <div className="space-y-1 max-h-56 overflow-y-auto border border-line rounded p-2">

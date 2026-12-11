@@ -1,6 +1,8 @@
 import { apiClient } from "@/api/client";
 import type { PropertyOut } from "@/api/properties";
-import type { HouseType, LocationType, RoleRequestStatus, SocietyStatus } from "@/types/enums";
+import type {
+  HouseType, LocationType, RelationshipType, RoleRequestStatus, SocietyStatus, UserStatus,
+} from "@/types/enums";
 
 /** A Platform Owner's pending/decided request to delete a Bungalow house/
  * floor-property — needs the society's Admin to sign off, plus its
@@ -120,6 +122,24 @@ export interface SocietyUpdateInput {
   longitude?: number;
 }
 
+export interface ResidentHouseOut {
+  property_id: string;
+  house_number: string;
+  location_id: string;
+  location_name: string;
+  relationship_type: RelationshipType;
+}
+
+/** Super Admin's society-wise resident directory row. */
+export interface SocietyResidentOut {
+  id: string;
+  full_name: string;
+  mobile: string;
+  email: string | null;
+  status: UserStatus;
+  houses: ResidentHouseOut[];
+}
+
 export const societiesApi = {
   /** Platform Owner creates a society directly from their dashboard —
    * the only way a society comes into existence now. ACTIVE immediately. */
@@ -203,6 +223,7 @@ export const societiesApi = {
       houses_per_row: housesPerRow,
     }),
   listProperties: (id: string) => apiClient.get<PropertyOut[]>(`/societies/${id}/properties`),
+  listResidents: (id: string) => apiClient.get<SocietyResidentOut[]>(`/societies/${id}/residents`),
   updatePropertyFloors: (societyId: string, propertyId: string, floorsAboveGround: number) =>
     apiClient.patch<PropertyOut>(`/societies/${societyId}/properties/${propertyId}/floors`, {
       floors_above_ground: floorsAboveGround,

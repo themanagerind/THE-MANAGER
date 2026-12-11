@@ -20,6 +20,7 @@ from app.schemas.property import (
     SocietyLocationOut,
     SocietyLocationUpdateIn,
 )
+from app.schemas.resident import SocietyResidentOut
 from app.schemas.society import (
     AdminPropertyMappingPermissionIn,
     SocietyCreateIn,
@@ -267,6 +268,17 @@ async def generate_bungalow_structure(
     BungalowStructureIn's docstring."""
     properties = await society_service.generate_bungalow_structure(db, society_id, body)
     return [PropertyOut.model_validate(p) for p in properties]
+
+
+@router.get("/{society_id}/residents", response_model=list[SocietyResidentOut])
+async def list_society_residents(
+    society_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.PLATFORM_OWNER))],
+) -> list[SocietyResidentOut]:
+    """Super Admin viewing a society's residents — name, mobile, status and
+    the flats/houses each is linked to. Read-only; the Admin manages them."""
+    return await society_service.list_society_residents(db, society_id)
 
 
 @router.get("/{society_id}/properties", response_model=list[PropertyOut])

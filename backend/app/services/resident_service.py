@@ -23,13 +23,23 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis_client import get_redis
 from app.models.enums import RelationshipType, Role, RoleRequestStatus, SocietyStatus, UserStatus
-from app.models.identity import Property, PropertyLinkRequest, PropertyResident, Society, User, UserRole
+from app.models.identity import (
+    Property,
+    PropertyLinkRequest,
+    PropertyResident,
+    Society,
+    SocietyLocation,
+    User,
+    UserRole,
+)
 from app.schemas.resident import (
     AdminSelfResidentLinkIn,
     OwnerContactUpdateIn,
     PropertyLinkRequestIn,
     PropertyResidentLinkIn,
+    ResidentHouseOut,
     ResidentSignupIn,
+    SocietyResidentOut,
     VisitorPreferenceUpdateIn,
 )
 
@@ -175,6 +185,36 @@ async def active_house_numbers(
     for resident_id, house_number in rows:
         houses.setdefault(resident_id, []).append(house_number)
     return houses
+
+
+async def list_society_residents_with_houses(db: AsyncSession, society_id: uuid.UUID) -> list[SocietyResidentOut]:
+    """Every resident of the society (any approval status) with their
+    actively linked flats/houses — the Super Admin's directory."""
+    residents = await list_residents(db, society_id)
+    rows = (
+        await db.execute(
+            select(PropertyResident, Property, SocietyLocation)
+            .join(Property, Property.id == PropertyResident.property_id)
+            .join(SocietyLocation, SocietyLocation.id == Property.location_id)
+            .where(PropertyResident.society_id == society_id, PropertyResident.is_active.is_(True))
+            .order_by(SocietyLocation.name, Property.house_number)
+        )
+    ).all()
+    houses: dict[uuid.UUID, list[ResidentHouseOut]] = {}
+    for link, prop, location in rows:
+        houses.setdefault(link.resident_id, []).append(
+            ResidentHouseOut(
+                property_id=prop.id, house_number=prop.house_number, location_id=location.id,
+                location_name=location.name, relationship_type=link.relationship_type,
+            )
+        )
+    return [
+        SocietyResidentOut(
+            id=r.id, full_name=r.full_name, mobile=r.mobile, email=r.email, status=r.status,
+            houses=houses.get(r.id, []),
+        )
+        for r in sorted(residents, key=lambda u: u.full_name.lower())
+    ]
 
 
 async def list_residents_by_location(db: AsyncSession, society_id: uuid.UUID, location_id: uuid.UUID) -> list[User]:
