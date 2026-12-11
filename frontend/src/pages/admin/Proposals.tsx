@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { proposalsApi, type ProposalOut } from "@/api/proposals";
-import { locationsApi } from "@/api/societies";
+import { proposalsApi, proposalScopeLabel, type ProposalOut } from "@/api/proposals";
+import { locationsApi, societiesApi } from "@/api/societies";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
@@ -45,7 +45,7 @@ export function AdminProposals() {
               <span className="font-medium text-ink">{p.title}</span>
               <Badge status={p.status}>{p.status}</Badge>
             </div>
-            <p className="text-xs text-navy-muted">{p.scope_type === "SOCIETY" ? "Whole society" : p.scope_type}</p>
+            <p className="text-xs text-navy-muted">{proposalScopeLabel(p)}</p>
           </button>
         ))}
       </div>
@@ -167,10 +167,16 @@ function ThresholdBar({ label, percent, threshold, met }: { label: string; perce
   );
 }
 
-const SCOPES: ProposalScope[] = ["SOCIETY", "WING", "ROW"];
-
 function CreateProposalModal({ onClose, onSuccess }: { onClose: () => void; onSuccess: () => void }) {
   const [scopeType, setScopeType] = useState<ProposalScope>("SOCIETY");
+  // Only the scope that exists in this society (user-requested): a
+  // Bungalow society has Rows, a Flats society Wings — never both.
+  const societyQuery = useQuery({
+    queryKey: ["admin", "society", "me"],
+    queryFn: () => societiesApi.me().then((r) => r.data),
+  });
+  const partScope: ProposalScope = societyQuery.data?.structure_type === "BUNGALOW" ? "ROW" : "WING";
+  const scopes: ProposalScope[] = societyQuery.data ? ["SOCIETY", partScope] : ["SOCIETY"];
   const [locationId, setLocationId] = useState("");
   const [title, setTitle] = useState("");
   const [description, setDescription] = useState("");
@@ -212,8 +218,8 @@ function CreateProposalModal({ onClose, onSuccess }: { onClose: () => void; onSu
             }}
             className="w-full border border-line rounded px-3 py-2 text-sm"
           >
-            {SCOPES.map((s) => (
-              <option key={s} value={s}>{s === "SOCIETY" ? "Whole society" : s}</option>
+            {scopes.map((s) => (
+              <option key={s} value={s}>{s === "SOCIETY" ? "Whole society" : s === "ROW" ? "One Row" : "One Wing"}</option>
             ))}
           </select>
         </div>

@@ -39,6 +39,8 @@ class ProposalOut(BaseModel):
     # rejected_by elsewhere in this app).
     withdrawn_by: uuid.UUID | None
     created_at: datetime
+    # Name of the Wing/Row a scoped proposal is for (None for whole-society).
+    scope_location_name: str | None = None
 
     model_config = {"from_attributes": True}
 

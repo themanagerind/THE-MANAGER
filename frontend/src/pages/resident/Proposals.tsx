@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useAuth } from "@/auth/AuthContext";
-import { proposalsApi, type ProposalOut } from "@/api/proposals";
+import { proposalsApi, proposalScopeLabel, type ProposalOut } from "@/api/proposals";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
@@ -32,7 +32,7 @@ export function ResidentProposals() {
               <span className="font-medium text-ink">{p.title}</span>
               <Badge status={p.status}>{p.status}</Badge>
             </div>
-            <p className="text-xs text-navy-muted">{p.scope_type === "SOCIETY" ? "Whole society" : p.scope_type}</p>
+            <p className="text-xs text-navy-muted">{proposalScopeLabel(p)}</p>
           </button>
         ))}
       </div>
