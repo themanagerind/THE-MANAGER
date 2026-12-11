@@ -165,23 +165,12 @@ class SocietyOut(BaseModel):
     # Fixed at creation (SocietyCreateIn.structure_type), never editable
     # after — see that field's own docstring for why.
     structure_type: HouseType
-    # User-requested: whether this society's Admin can add/edit Wings/
-    # Rows/Flats themselves — a Platform Owner toggle, defaults True.
-    admin_can_manage_properties: bool
-    # Audit fix: who/when this was last changed — None until the first
-    # time a Platform Owner actually flips it.
-    admin_mapping_updated_by: uuid.UUID | None
-    admin_mapping_updated_at: datetime | None
 
     model_config = {"from_attributes": True}
 
 
 class SocietyStatusUpdateIn(BaseModel):
     status: SocietyStatus
-
-
-class AdminPropertyMappingPermissionIn(BaseModel):
-    admin_can_manage_properties: bool
 
 
 class SocietyReportOut(BaseModel):

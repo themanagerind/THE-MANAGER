@@ -22,7 +22,6 @@ from app.schemas.property import (
 )
 from app.schemas.resident import SocietyResidentOut
 from app.schemas.society import (
-    AdminPropertyMappingPermissionIn,
     SocietyCreateIn,
     SocietyLookupOut,
     SocietyOut,
@@ -407,20 +406,4 @@ async def update_status(
     current: Annotated[CurrentUser, Depends(require_role(Role.PLATFORM_OWNER))],
 ) -> SocietyOut:
     society = await society_service.update_society_status(db, society_id, body.status)
-    return SocietyOut.model_validate(society)
-
-
-@router.patch("/{society_id}/admin-property-mapping-permission", response_model=SocietyOut)
-async def update_admin_property_mapping_permission(
-    society_id: uuid.UUID,
-    body: AdminPropertyMappingPermissionIn,
-    db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.PLATFORM_OWNER))],
-) -> SocietyOut:
-    """User-requested: lock/unlock this society's Admin from adding/
-    editing Wings/Rows/Flats themselves — Platform Owner's own equivalent
-    actions are never affected by this."""
-    society = await society_service.update_admin_property_mapping_permission(
-        db, society_id, body.admin_can_manage_properties, current.user_id
-    )
     return SocietyOut.model_validate(society)

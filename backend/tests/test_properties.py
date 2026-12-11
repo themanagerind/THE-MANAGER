@@ -177,46 +177,20 @@ async def _seed_platform_owner(db_session: AsyncSession, mobile: str) -> User:
     return owner
 
 
-async def test_admin_can_toggle_its_own_property_mapping_default_on(
+async def test_admin_can_never_add_wings_rows_or_flats(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
-    """New societies default to admin_can_manage_properties=True, so
-    existing behavior is unchanged unless a Platform Owner locks it."""
-    fixtures = two_societies_with_admins
-    admin_headers = auth_headers(fixtures["a"]["admin_id"], fixtures["a"]["society_id"], Role.ADMIN, [Role.ADMIN])
-
-    resp = await client.post(
-        "/api/v1/properties/locations", json={"name": "Wing Z", "location_type": "WING"}, headers=admin_headers
-    )
-    assert resp.status_code == 200
-
-
-async def test_platform_owner_can_lock_admin_out_of_property_mapping(
-    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
-):
+    """User-requested (2026-12-11): property mapping is Platform Owner only —
+    the Admin-facing create endpoints and the Platform Owner's Allow/Block
+    toggle for them were removed."""
     fixtures = two_societies_with_admins
     society_id = fixtures["a"]["society_id"]
     admin_headers = auth_headers(fixtures["a"]["admin_id"], society_id, Role.ADMIN, [Role.ADMIN])
 
-    owner = await _seed_platform_owner(db_session, "9700000050")
-    owner_headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
-
-    resp = await client.patch(
-        f"/api/v1/societies/{society_id}/admin-property-mapping-permission",
-        json={"admin_can_manage_properties": False},
-        headers=owner_headers,
-    )
-    assert resp.status_code == 200
-    body = resp.json()
-    assert body["admin_can_manage_properties"] is False
-    # Audit fix: who/when this was last changed is now recorded.
-    assert body["admin_mapping_updated_by"] == str(owner.id)
-    assert body["admin_mapping_updated_at"] is not None
-
     resp = await client.post(
         "/api/v1/properties/locations", json={"name": "Wing Y", "location_type": "WING"}, headers=admin_headers
     )
-    assert resp.status_code == 403
+    assert resp.status_code == 405
 
     loc = SocietyLocation(society_id=society_id, name="Wing X", location_type=LocationType.WING)
     db_session.add(loc)
@@ -227,36 +201,33 @@ async def test_platform_owner_can_lock_admin_out_of_property_mapping(
         json={"location_id": str(loc.id), "house_number": "X-01", "house_type": "FLAT", "floor_number": 1},
         headers=admin_headers,
     )
+    assert resp.status_code == 405
+
+    # Nor through the Platform Owner's mapping endpoints.
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/locations",
+        json={"name": "Wing V", "location_type": "WING"},
+        headers=admin_headers,
+    )
     assert resp.status_code == 403
 
-    # Turning it back on restores the Admin's access.
+    # The Allow/Block toggle no longer exists.
+    owner = await _seed_platform_owner(db_session, "9700000050")
+    owner_headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
     resp = await client.patch(
         f"/api/v1/societies/{society_id}/admin-property-mapping-permission",
         json={"admin_can_manage_properties": True},
         headers=owner_headers,
     )
-    assert resp.status_code == 200
-    resp = await client.post(
-        "/api/v1/properties/locations", json={"name": "Wing W", "location_type": "WING"}, headers=admin_headers
-    )
-    assert resp.status_code == 200
+    assert resp.status_code in (404, 405)
 
 
-async def test_platform_owner_mapping_unaffected_by_admin_lock(
+async def test_platform_owner_can_still_map_properties(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
-    """The toggle only ever gates the Admin-facing endpoints — Platform
-    Owner's own Society Mapping writes go through a completely separate
-    code path (society_service.add_society_location/add_society_property)."""
     society_id = two_societies_with_admins["a"]["society_id"]
     owner = await _seed_platform_owner(db_session, "9700000051")
     owner_headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
-
-    await client.patch(
-        f"/api/v1/societies/{society_id}/admin-property-mapping-permission",
-        json={"admin_can_manage_properties": False},
-        headers=owner_headers,
-    )
 
     resp = await client.post(
         f"/api/v1/societies/{society_id}/locations",
@@ -264,17 +235,3 @@ async def test_platform_owner_mapping_unaffected_by_admin_lock(
         headers=owner_headers,
     )
     assert resp.status_code == 200
-
-
-async def test_non_platform_owner_cannot_toggle_mapping_permission(
-    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
-):
-    fixtures = two_societies_with_admins
-    society_id = fixtures["a"]["society_id"]
-    admin_headers = auth_headers(fixtures["a"]["admin_id"], society_id, Role.ADMIN, [Role.ADMIN])
-    resp = await client.patch(
-        f"/api/v1/societies/{society_id}/admin-property-mapping-permission",
-        json={"admin_can_manage_properties": False},
-        headers=admin_headers,
-    )
-    assert resp.status_code == 403

@@ -41,13 +41,6 @@ export interface SocietyOut {
   /** Fixed at creation, never editable after — see SocietyCreateInput's
    * own comment for why. */
   structure_type: HouseType;
-  /** User-requested: whether this society's Admin can add/edit Wings/
-   * Rows/Flats themselves — a Platform Owner toggle, defaults true. */
-  admin_can_manage_properties: boolean;
-  /** Audit fix: who/when this was last changed — null until the first
-   * time a Platform Owner actually flips it. */
-  admin_mapping_updated_by: string | null;
-  admin_mapping_updated_at: string | null;
 }
 
 export interface SocietyLocationOut {
@@ -175,14 +168,6 @@ export const societiesApi = {
   approve: (id: string) => apiClient.post<SocietyOut>(`/societies/${id}/approve`),
   updateStatus: (id: string, status: SocietyStatus) =>
     apiClient.patch<SocietyOut>(`/societies/${id}/status`, { status }),
-  /** User-requested: lock/unlock this society's Admin from adding/
-   * editing Wings/Rows/Flats themselves — Platform Owner's own equivalent
-   * actions (below, the add/update/delete Location/Property calls) are
-   * never affected by this. */
-  updateAdminPropertyMappingPermission: (id: string, enabled: boolean) =>
-    apiClient.patch<SocietyOut>(`/societies/${id}/admin-property-mapping-permission`, {
-      admin_can_manage_properties: enabled,
-    }),
   /** Platform Owner viewing/adding a society's Wings/Rows straight from
    * the Societies page's Edit modal — same data the Admin manages from
    * their own Properties page, reachable without switching roles. */
@@ -279,13 +264,8 @@ export const propertyDeleteRequestsApi = {
     }),
 };
 
+/** Read-only for the society's own users — Admins never add Wings/Rows or
+ * flats/houses (user-requested, 2026-12-11); mapping is Super Admin only. */
 export const locationsApi = {
   list: () => apiClient.get<SocietyLocationOut[]>("/properties/locations"),
-  create: (name: string, locationType: LocationType) =>
-    apiClient.post<SocietyLocationOut>("/properties/locations", { name, location_type: locationType }),
-};
-
-export const propertyAdminApi = {
-  create: (locationId: string, houseNumber: string, houseType: HouseType, floorNumber?: number) =>
-    apiClient.post("/properties", { location_id: locationId, house_number: houseNumber, house_type: houseType, floor_number: floorNumber }),
 };
