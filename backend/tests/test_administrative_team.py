@@ -1,9 +1,10 @@
-"""Administrative Team — a Resident sees their society's Admin and Sub-admins."""
+"""Administrative Team — a Resident sees their society's Admin, Manager(s) and Sub-admins."""
 import uuid
 from datetime import datetime, timezone
 
 import pytest
 from httpx import AsyncClient
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import (
@@ -61,6 +62,7 @@ async def _society(db_session: AsyncSession) -> dict:
     )
     db_session.add(house)
     admin = await _user(db_session, society.id, "Asha Admin", [Role.ADMIN])
+    manager = await _user(db_session, society.id, "Mohan Manager", [Role.MANAGER])
     sub_b = await _user(db_session, society.id, "Bina SubB", [Role.SUB_ADMIN, Role.RESIDENT])
     sub_a = await _user(db_session, society.id, "Zubin SubA", [Role.SUB_ADMIN, Role.RESIDENT])
     resident = await _user(db_session, society.id, "Ravi Resident", [Role.RESIDENT])
@@ -74,7 +76,7 @@ async def _society(db_session: AsyncSession) -> dict:
         ),
     ])
     await db_session.commit()
-    return {"society": society, "admin": admin, "sub_a": sub_a, "sub_b": sub_b, "resident": resident}
+    return {"society": society, "admin": admin, "manager": manager, "sub_a": sub_a, "sub_b": sub_b, "resident": resident}
 
 
 def _resident_headers(s: dict) -> dict:
@@ -90,10 +92,12 @@ async def test_resident_sees_admin_then_own_row_subadmin_first(client: AsyncClie
     team = resp.json()
     assert [(m["full_name"], m["role"], m["in_my_row"]) for m in team] == [
         ("Asha Admin", "ADMIN", False),
+        ("Mohan Manager", "MANAGER", False),
         ("Zubin SubA", "SUB_ADMIN", True),  # covers Row A, where the resident lives
         ("Bina SubB", "SUB_ADMIN", False),
     ]
-    assert team[1]["locations"][0]["name"] == "A"
+    assert team[2]["locations"][0]["name"] == "A"
+    assert team[1]["mobile"] == s["manager"].mobile
     assert team[0]["mobile"] == s["admin"].mobile
     assert all(m["has_photo"] is False for m in team)
 
@@ -130,3 +134,29 @@ async def test_team_is_resident_only(client: AsyncClient, db_session: AsyncSessi
     headers = auth_headers(s["admin"].id, s["society"].id, Role.ADMIN, [Role.ADMIN])
     resp = await client.get("/api/v1/administrative-team", headers=headers)
     assert resp.status_code == 403
+
+
+async def test_manager_photo_served_and_revoked_manager_hidden(client: AsyncClient, db_session: AsyncSession):
+    s = await _society(db_session)
+    manager_headers = auth_headers(s["manager"].id, s["society"].id, Role.MANAGER, [Role.MANAGER])
+    resp = await client.post(
+        "/api/v1/users/me/avatar", files={"file": ("me.jpg", _FAKE_JPEG, "image/jpeg")}, headers=manager_headers
+    )
+    assert resp.status_code == 200
+    headers = _resident_headers(s)
+    resp = await client.get(f"/api/v1/administrative-team/{s['manager'].id}/photo", headers=headers)
+    assert resp.status_code == 200
+    assert resp.content == _FAKE_JPEG
+
+    # Once the Manager role is revoked they leave the list and their photo stops being served.
+    role = (
+        await db_session.execute(
+            select(UserRole).where(UserRole.user_id == s["manager"].id, UserRole.role == Role.MANAGER)
+        )
+    ).scalar_one()
+    role.revoked_at = datetime.now(timezone.utc)
+    await db_session.commit()
+    team = (await client.get("/api/v1/administrative-team", headers=headers)).json()
+    assert "MANAGER" not in [m["role"] for m in team]
+    resp = await client.get(f"/api/v1/administrative-team/{s['manager'].id}/photo", headers=headers)
+    assert resp.status_code == 404

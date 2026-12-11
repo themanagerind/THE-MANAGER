@@ -5,13 +5,13 @@ export interface TeamLocation {
   name: string;
 }
 
-/** One Admin/Sub-admin on the society's Administrative Team, as a
+/** One Admin/Manager/Sub-admin on the society's Administrative Team, as a
  * Resident sees it (GET /administrative-team). */
 export interface TeamMember {
   user_id: string;
   full_name: string;
   mobile: string;
-  role: "ADMIN" | "SUB_ADMIN";
+  role: "ADMIN" | "MANAGER" | "SUB_ADMIN";
   locations: TeamLocation[];
   has_photo: boolean;
   /** Sub-admin whose Row/Wing includes one of this Resident's houses. */

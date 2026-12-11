@@ -77,9 +77,9 @@ export function PrivacyPolicy() {
               login is by SMS OTP, no password), and an optional email.
             </li>
             <li>
-              <strong>Profile photo:</strong> optional, for Residents/Admins/Sub-admins. A Resident's photo
-              is only shown to that Resident; an Admin's or Sub-admin's photo (if they add one) is shown to their
-              society's Residents — see section 5.
+              <strong>Profile photo:</strong> optional, for Residents/Admins/Sub-admins/Managers. A
+              Resident's photo is only shown to that Resident; an Admin's, Manager's or Sub-admin's photo (if
+              they add one) is shown to their society's Residents — see section 5.
             </li>
             <li>
               <strong>Property &amp; address:</strong> which flat/property you own or rent, your society's name
@@ -128,9 +128,9 @@ export function PrivacyPolicy() {
             and not shared with advertisers.
           </p>
           <p className="mt-2">
-            If you're an Admin or Sub-admin, your name, mobile number, the Rows/Wings you look after and your
-            profile photo (only if you chose to add one) are shown to Residents of your society in their
-            "Administrative Team" list, so they know whom to contact. This stops as soon as you leave that role,
+            If you're an Admin, Manager or Sub-admin, your name, mobile number, the Rows/Wings you look after
+            (for a Sub-admin) and your profile photo (only if you chose to add one) are shown to Residents of
+            your society in their "Administrative Team" list, so they know whom to contact. This stops as soon as you leave that role,
             and you can remove your photo any time from your Profile page.
           </p>
           <p className="mt-2">

@@ -1,6 +1,6 @@
-"""Administrative Team — who runs a Resident's society: the Admin and every
-Sub-admin (with the Wings/Rows they cover), so a Resident knows whom to
-call. Name and mobile always; a photo only if they chose to upload one."""
+"""Administrative Team — who runs a Resident's society: the Admin, the
+Manager(s) who handle day-to-day work, and every Sub-admin (with the
+Wings/Rows they cover), so a Resident knows whom to call. Name and mobile always; a photo only if they chose to upload one."""
 import uuid
 
 from fastapi import HTTPException, status
@@ -27,20 +27,37 @@ def _holds_active(role: Role):
     )
 
 
-async def list_team(db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID) -> list[TeamMemberOut]:
-    """Admin(s) first, then Sub-admins — the ones covering the viewer's own
-    Wing/Row first, then by name."""
-    admins = (
-        await db.execute(
-            select(User)
-            .where(
-                User.society_id == society_id,
-                User.status == UserStatus.ACTIVE,
-                User.id.in_(_holds_active(Role.ADMIN)),
+_TEAM_ROLES = (Role.ADMIN, Role.MANAGER, Role.SUB_ADMIN)
+
+
+async def _active_holders(db: AsyncSession, society_id: uuid.UUID, role: Role) -> list[User]:
+    return list(
+        (
+            await db.execute(
+                select(User)
+                .where(
+                    User.society_id == society_id,
+                    User.status == UserStatus.ACTIVE,
+                    User.id.in_(_holds_active(role)),
+                )
+                .order_by(User.full_name)
             )
-            .order_by(User.full_name)
-        )
-    ).scalars().all()
+        ).scalars().all()
+    )
+
+
+def _plain_member(user: User, role: Role) -> TeamMemberOut:
+    return TeamMemberOut(
+        user_id=user.id, full_name=user.full_name, mobile=user.mobile, role=role, locations=[],
+        has_photo=user.avatar_key is not None, in_my_row=False,
+    )
+
+
+async def list_team(db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID) -> list[TeamMemberOut]:
+    """Admin(s) first, then Manager(s), then Sub-admins — the ones covering
+    the viewer's own Wing/Row first, then by name."""
+    admins = await _active_holders(db, society_id, Role.ADMIN)
+    managers = await _active_holders(db, society_id, Role.MANAGER)
 
     scope_rows = (
         await db.execute(
@@ -75,13 +92,7 @@ async def list_team(db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.U
     for user, location in scope_rows:
         sub_admins.setdefault(user.id, (user, []))[1].append(location)
 
-    team = [
-        TeamMemberOut(
-            user_id=a.id, full_name=a.full_name, mobile=a.mobile, role=Role.ADMIN, locations=[],
-            has_photo=a.avatar_key is not None, in_my_row=False,
-        )
-        for a in admins
-    ]
+    team = [_plain_member(a, Role.ADMIN) for a in admins] + [_plain_member(m, Role.MANAGER) for m in managers]
     members = [
         TeamMemberOut(
             user_id=user.id, full_name=user.full_name, mobile=user.mobile, role=Role.SUB_ADMIN,
@@ -107,7 +118,7 @@ async def team_member_photo_key(db: AsyncSession, society_id: uuid.UUID, user_id
                 User.status == UserStatus.ACTIVE,
                 User.id.in_(
                     select(UserRole.user_id).where(
-                        UserRole.role.in_([Role.ADMIN, Role.SUB_ADMIN]), UserRole.revoked_at.is_(None)
+                        UserRole.role.in_(_TEAM_ROLES), UserRole.revoked_at.is_(None)
                     )
                 ),
             )

@@ -17,7 +17,6 @@ function Initials({ name }: { name: string }) {
 }
 
 function MemberCard({ member }: { member: TeamMember }) {
-  const isAdmin = member.role === "ADMIN";
   const rows = member.locations.map((l) => l.name).join(", ");
   return (
     <div className={`flex items-center gap-4 rounded border p-4 ${member.in_my_row ? "border-navy bg-navy/5" : "border-line"}`}>
@@ -39,7 +38,11 @@ function MemberCard({ member }: { member: TeamMember }) {
           )}
         </div>
         <p className="text-sm text-navy-muted">
-          {isAdmin ? "Admin" : `Sub-admin${rows ? ` — ${rows}` : ""}`}
+          {member.role === "ADMIN"
+            ? "Admin"
+            : member.role === "MANAGER"
+              ? "Manager"
+              : `Sub-admin${rows ? ` — ${rows}` : ""}`}
         </p>
         <a href={`tel:${member.mobile}`} className="inline-block text-sm text-navy underline">
           {member.mobile}
@@ -50,7 +53,7 @@ function MemberCard({ member }: { member: TeamMember }) {
 }
 
 /**
- * Resident-facing directory of the society's Admin and Sub-admins, so a
+ * Resident-facing directory of the society's Admin, Manager(s) and Sub-admins, so a
  * resident knows whom to contact (and can recognise them by photo, when
  * they've chosen to add one). Sub-admins of the resident's own Row/Wing
  * are listed first and highlighted.
@@ -62,6 +65,7 @@ export function ResidentAdministrativeTeam() {
   });
 
   const admins = teamQuery.data?.filter((m) => m.role === "ADMIN") ?? [];
+  const managers = teamQuery.data?.filter((m) => m.role === "MANAGER") ?? [];
   const subAdmins = teamQuery.data?.filter((m) => m.role === "SUB_ADMIN") ?? [];
 
   return (
@@ -74,8 +78,8 @@ export function ResidentAdministrativeTeam() {
       )}
       {teamQuery.data && teamQuery.data.length === 0 && (
         <EmptyState
-          title="No Admin or Sub-admin yet"
-          description="Your society's Admin and Sub-admins will show up here once they're appointed."
+          title="No Admin, Manager or Sub-admin yet"
+          description="Your society's Admin, Manager and Sub-admins will show up here once they're appointed."
         />
       )}
 
@@ -83,6 +87,13 @@ export function ResidentAdministrativeTeam() {
         <section className="space-y-2">
           <h2 className="text-sm font-semibold text-navy-muted">Admin</h2>
           {admins.map((m) => <MemberCard key={m.user_id} member={m} />)}
+        </section>
+      )}
+
+      {managers.length > 0 && (
+        <section className="space-y-2">
+          <h2 className="text-sm font-semibold text-navy-muted">Manager</h2>
+          {managers.map((m) => <MemberCard key={m.user_id} member={m} />)}
         </section>
       )}
 

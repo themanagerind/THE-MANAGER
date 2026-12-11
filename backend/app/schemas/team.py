@@ -1,4 +1,4 @@
-"""Administrative Team — the society's Admin and Sub-admins as a Resident sees them."""
+"""Administrative Team — the society's Admin, Manager(s) and Sub-admins as a Resident sees them."""
 import uuid
 
 from pydantic import BaseModel
@@ -15,8 +15,8 @@ class TeamMemberOut(BaseModel):
     user_id: uuid.UUID
     full_name: str
     mobile: str
-    role: Role  # ADMIN or SUB_ADMIN
-    # Wings/Rows a Sub-admin covers; empty for the Admin.
+    role: Role  # ADMIN, MANAGER or SUB_ADMIN
+    # Wings/Rows a Sub-admin covers; empty for the Admin/Manager.
     locations: list[TeamLocationOut]
     # Photo is optional — only shown if they uploaded one themselves.
     has_photo: bool

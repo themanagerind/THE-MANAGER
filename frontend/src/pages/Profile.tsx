@@ -16,7 +16,7 @@ import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import type { RelationshipType } from "@/types/enums";
 
 /** Same roles the backend allows on POST/DELETE /users/me/avatar. */
-const AVATAR_ROLES = new Set(["RESIDENT", "ADMIN", "SUB_ADMIN"]);
+const AVATAR_ROLES = new Set(["RESIDENT", "ADMIN", "SUB_ADMIN", "MANAGER"]);
 
 const roleLabels: Record<string, string> = {
   PLATFORM_OWNER: "Platform Owner",
@@ -79,7 +79,7 @@ export function Profile() {
         ))}
       </div>
 
-      {activeRole && AVATAR_ROLES.has(activeRole) && <ProfilePhotoSection hasAvatar={profile.has_avatar} sharedWithResidents={activeRole === "ADMIN" || activeRole === "SUB_ADMIN"} />}
+      {activeRole && AVATAR_ROLES.has(activeRole) && <ProfilePhotoSection hasAvatar={profile.has_avatar} sharedWithResidents={activeRole !== "RESIDENT"} />}
 
       <PushNotificationsSection />
 
@@ -134,7 +134,7 @@ export function Profile() {
 }
 
 /**
- * Profile photo — Resident/Admin/Sub-admin can replace the sidebar's
+ * Profile photo — Resident/Admin/Sub-admin/Manager can replace the sidebar's
  * default logo with their own photo. Backend validates it's actually a
  * JPEG/PNG (by signature) and caps size at 2 MB (see upload_service.py).
  */
