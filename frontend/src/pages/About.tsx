@@ -15,7 +15,7 @@ export function About() {
           <img src="/logo.png" alt="Housing Society Manager" className="w-20 h-20 rounded-full mb-3" />
           <h1 className="text-2xl font-bold text-navy tracking-wide">THE MANAGER</h1>
           <p className="mt-2 text-navy text-xs font-bold uppercase tracking-wide">
-            Housing Society Management Service
+            Make Your Life Easy
           </p>
         </div>
 
