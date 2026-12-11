@@ -83,11 +83,10 @@ export function AppShell() {
     // renders inline, not through a portal, so it's still inside this DOM
     // subtree) — without touching the underlying data or hardcoding
     // shouting-case strings into every component. Tailwind's `uppercase`
-    // utility handles ordinary elements via inheritance; `dashboard-uppercase`
-    // (index.css) re-asserts it on form controls (button/input/select/
-    // textarea/option), which the browser's own UA stylesheet otherwise
-    // exempts from inheriting text-transform.
-    <div className="min-h-screen flex flex-col md:flex-row bg-paper uppercase dashboard-uppercase">
+    // utility handles ordinary elements via inheritance; form controls
+    // (button/input/select/textarea/option) are upper-cased app-wide in
+    // index.css, since the browser's UA stylesheet stops them inheriting it.
+    <div className="min-h-screen flex flex-col md:flex-row bg-paper uppercase">
       {/* Desktop sidebar */}
       <aside className="hidden md:flex md:w-64 md:flex-col bg-navy text-white">
         <div className="px-6 py-5 border-b border-white/10 flex items-center gap-3">
