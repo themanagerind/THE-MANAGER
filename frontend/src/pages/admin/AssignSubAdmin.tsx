@@ -18,7 +18,7 @@ import { Button } from "@/components/Button";
  */
 export function AssignSubAdmin() {
   const queryClient = useQueryClient();
-  const [locationIds, setLocationIds] = useState<string[]>([]);
+  const [pickedLocationIds, setLocationIds] = useState<string[]>([]);
   const [residentId, setResidentId] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [success, setSuccess] = useState<string | null>(null);
@@ -33,6 +33,13 @@ export function AssignSubAdmin() {
     queryKey: assignmentsQueryKey,
     queryFn: () => subadminsApi.listAll().then((r) => r.data),
   });
+
+  // A Wing/Row that got a Sub-admin since it was ticked (e.g. by the
+  // previous assignment on this page) drops out of the selection —
+  // otherwise it stays ticked-but-disabled and gets sent again, and the
+  // backend rejects the whole request because of it.
+  const assignedLocationIds = new Set((assignmentsQuery.data ?? []).map((a) => a.location_id));
+  const locationIds = pickedLocationIds.filter((id) => !assignedLocationIds.has(id));
 
   // Union of residents across every selected Wing/Row, deduped — a
   // resident living in any one of them is a reasonable pick to
@@ -58,6 +65,7 @@ export function AssignSubAdmin() {
       setSuccess(`${resident?.full_name ?? "Resident"} is now Sub-admin of ${names}.`);
       setError(null);
       setResidentId("");
+      setLocationIds([]);
       void queryClient.invalidateQueries({ queryKey: assignmentsQueryKey });
     },
     onError: (e) => {
@@ -86,8 +94,6 @@ export function AssignSubAdmin() {
   const sortedLocations = [...locations].sort((a, b) =>
     a.name.localeCompare(b.name, undefined, { numeric: true, sensitivity: "base" })
   );
-  const assignedLocationIds = new Set((assignmentsQuery.data ?? []).map((a) => a.location_id));
-
   function toggleLocation(id: string, checked: boolean) {
     setLocationIds((prev) => (checked ? [...prev, id] : prev.filter((existing) => existing !== id)));
     setResidentId("");
