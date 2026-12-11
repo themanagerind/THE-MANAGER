@@ -340,6 +340,7 @@ async def test_guard_view_reflects_approval_type_and_currently_inside(
     row = next(v for v in resp.json() if v["id"] == visitor_id)
     assert row["approval_type"] == "ALL_TIME"
     assert row["currently_inside"] is False
+    assert row["created_at"] is not None  # date+time, not just visit_date
 
     await client.post(f"/api/v1/visitors/{visitor_id}/entry", headers=guard_headers)
 
@@ -716,6 +717,64 @@ async def test_walk_in_requires_approval_when_any_active_resident_opts_in(
     )
     assert resp.status_code == 200
     assert resp.json()["status"] == "PENDING"
+
+
+async def test_walk_in_mobile_number_is_captured_on_auto_allow(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: the walk-in form never captured a mobile number
+    at all — the Guard's/Admin's visitor tables always showed "—" for
+    one. Covers the auto-allow path (requires_pre_approved_visitors_only
+    is False, the default)."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, _resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000044")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        data={"house_number": prop.house_number, "visitor_name": "Amazon Delivery", "visitor_mobile": "9988776655"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 200
+    request_id = resp.json()["id"]
+
+    from app.services import visitor_service
+    row, _house_number = await visitor_service.get_walk_in_request(db_session, society_id, request_id)
+    visitor = (await db_session.execute(select(Visitor).where(Visitor.id == row.resulting_visitor_id))).scalar_one()
+    assert visitor.visitor_mobile == "9988776655"
+
+
+async def test_walk_in_mobile_number_is_captured_when_resident_approves(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Same coverage as above, for the manual-approval path (a flat that
+    requires pre-approved visitors only)."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(
+        db_session, society_id, requires_pre_approved_visitors_only=True,
+    )
+    guard = await _seed_guard(db_session, society_id, "9300000045")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        data={"house_number": prop.house_number, "visitor_name": "Stranger", "visitor_mobile": "9112233445"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 200
+    request_id = resp.json()["id"]
+
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    resp = await client.post(
+        f"/api/v1/visitors/walk-in/{request_id}/respond", json={"decision": "ALLOW"}, headers=resident_headers
+    )
+    assert resp.status_code == 200
+
+    from app.services import visitor_service
+    row, _house_number = await visitor_service.get_walk_in_request(db_session, society_id, request_id)
+    visitor = (await db_session.execute(select(Visitor).where(Visitor.id == row.resulting_visitor_id))).scalar_one()
+    assert visitor.visitor_mobile == "9112233445"
 
 
 _FAKE_JPEG = b"\xff\xd8\xff\xe0" + b"0" * 100

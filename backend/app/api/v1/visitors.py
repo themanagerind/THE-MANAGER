@@ -102,8 +102,8 @@ async def guard_view(
     return [
         GuardVisitorOut(
             id=v.id, property_house_number=house_number, visitor_name=v.visitor_name,
-            visitor_mobile=v.visitor_mobile, visit_date=v.visit_date, status=v.status,
-            approval_type=v.approval_type, currently_inside=currently_inside,
+            visitor_mobile=v.visitor_mobile, visit_date=v.visit_date, created_at=v.created_at,
+            status=v.status, approval_type=v.approval_type, currently_inside=currently_inside,
         )
         for v, house_number, currently_inside in rows
     ]
@@ -128,8 +128,8 @@ async def guard_mark_entry(
     currently_inside = await visitor_service.is_currently_inside(db, visitor.id)
     return GuardVisitorOut(
         id=visitor.id, property_house_number="", visitor_name=visitor.visitor_name,
-        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, status=visitor.status,
-        approval_type=visitor.approval_type, currently_inside=currently_inside,
+        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, created_at=visitor.created_at,
+        status=visitor.status, approval_type=visitor.approval_type, currently_inside=currently_inside,
     )
 
 
@@ -147,8 +147,8 @@ async def guard_mark_exit(
     currently_inside = await visitor_service.is_currently_inside(db, visitor.id)
     return GuardVisitorOut(
         id=visitor.id, property_house_number="", visitor_name=visitor.visitor_name,
-        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, status=visitor.status,
-        approval_type=visitor.approval_type, currently_inside=currently_inside,
+        visitor_mobile=visitor.visitor_mobile, visit_date=visitor.visit_date, created_at=visitor.created_at,
+        status=visitor.status, approval_type=visitor.approval_type, currently_inside=currently_inside,
     )
 
 
@@ -252,6 +252,7 @@ async def guard_create_walk_in(
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
     house_number: Annotated[str, Form(max_length=50)],
     visitor_name: Annotated[str, Form(max_length=150)],
+    visitor_mobile: Annotated[str | None, Form(max_length=15)] = None,
     photo: Annotated[UploadFile | None, File()] = None,
     latitude: Annotated[float | None, Form()] = None,
     longitude: Annotated[float | None, Form()] = None,
@@ -268,7 +269,8 @@ async def guard_create_walk_in(
     them while filling this form."""
     photo_key = await upload_service.save_visitor_photo(photo, current.user_id) if photo is not None else None
     request, house_number, resident_ids = await visitor_service.create_walk_in_request(
-        db, current.society_id, current.user_id, house_number, visitor_name, photo_key, latitude, longitude
+        db, current.society_id, current.user_id, house_number, visitor_name,
+        visitor_mobile=visitor_mobile, photo_key=photo_key, latitude=latitude, longitude=longitude,
     )
     if request.status == WalkInRequestStatus.PENDING:
         visitor_service.spawn_walk_in_notification_loop(request.id, resident_ids, request.visitor_name, house_number)

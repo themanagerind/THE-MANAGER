@@ -46,6 +46,9 @@ export interface GuardVisitorOut {
   visitor_name: string;
   visitor_mobile: string | null;
   visit_date: string;
+  /** When this pre-approval/walk-in was actually logged (date + time) —
+   * visit_date alone is just a day, no time of day. */
+  created_at: string;
   status: VisitorStatus;
   approval_type: VisitorApprovalType;
   currently_inside: boolean;
@@ -163,13 +166,16 @@ export const visitorsApi = {
   logPhotoUrl: (visitorId: string, logId: string) => `/visitors/${visitorId}/logs/${logId}/photo`,
 
   /** User-requested "bell": Guard logs a walk-in visitor with no prior
-   * Resident pre-approval — name + flat number, optional live-camera
-   * photo + GPS fix. Every active Resident on that flat gets a
-   * repeated Allow/Deny push until one responds or it expires. */
-  createWalkIn: async (houseNumber: string, visitorName: string, photo?: File | null) => {
+   * Resident pre-approval — name + flat number + optional mobile number,
+   * optional live-camera photo + GPS fix. Every active Resident on that
+   * flat gets a repeated Allow/Deny push until one responds or it
+   * expires (unless the flat allows all visitors — see
+   * createWalkIn's backend counterpart). */
+  createWalkIn: async (houseNumber: string, visitorName: string, visitorMobile?: string, photo?: File | null) => {
     const formData = await entryExitFormData(photo);
     formData.append("house_number", houseNumber);
     formData.append("visitor_name", visitorName);
+    if (visitorMobile) formData.append("visitor_mobile", visitorMobile);
     return apiClient.post<WalkInRequestOut>("/visitors/walk-in", formData);
   },
   /** Guard's gate dashboard polls this — no push to the Guard side. */

@@ -29,6 +29,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
   const [step, setStep] = useState<"form" | "camera">("form");
   const [houseNumber, setHouseNumber] = useState("");
   const [visitorName, setVisitorName] = useState("");
+  const [visitorMobile, setVisitorMobile] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [request, setRequest] = useState<WalkInRequestOut | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
@@ -46,7 +47,8 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
   const houseLabel = flatsQuery.data?.structure_type === "BUNGALOW" ? "House number" : "Flat number";
 
   const createMutation = useMutation({
-    mutationFn: () => visitorsApi.createWalkIn(houseNumber, visitorName, photo).then((r) => r.data),
+    mutationFn: () =>
+      visitorsApi.createWalkIn(houseNumber, visitorName, visitorMobile.trim() || undefined, photo).then((r) => r.data),
     onSuccess: (data) => setRequest(data),
   });
 
@@ -70,6 +72,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
     setStep("form");
     setHouseNumber("");
     setVisitorName("");
+    setVisitorMobile("");
     setPhoto(null);
     setRequest(null);
     createMutation.reset();
@@ -121,6 +124,12 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
             </p>
           )}
           <Input label="Visitor's name" value={visitorName} onChange={(e) => setVisitorName(e.target.value)} placeholder="e.g. Amazon Delivery" />
+          <Input
+            label="Visitor's mobile (optional)"
+            value={visitorMobile}
+            onChange={(e) => setVisitorMobile(e.target.value)}
+            placeholder="e.g. 9876543210"
+          />
           {photo ? (
             <div className="flex items-center gap-3">
               <img src={URL.createObjectURL(photo)} alt="Captured visitor" className="h-16 w-16 rounded object-cover" />
@@ -160,6 +169,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
           <p className="text-sm">
             <span className="font-medium">{request.visitor_name}</span> — Flat {request.property_house_number}
           </p>
+          <p className="text-xs text-navy-muted">Logged at {new Date(request.created_at).toLocaleString("en-IN")}</p>
           <p className={`text-sm ${request.status === "ALLOWED" ? "text-success" : request.status === "DENIED" ? "text-danger" : "text-navy-muted"}`}>
             {STATUS_COPY[request.status]}
           </p>

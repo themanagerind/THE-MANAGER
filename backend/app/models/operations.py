@@ -326,6 +326,10 @@ class VisitorWalkInRequest(Base, UUIDPKMixin, CreatedAtOnlyMixin):
         UUID(as_uuid=True), ForeignKey("users.id"), nullable=False
     )
     visitor_name: Mapped[str] = mapped_column(String(150), nullable=False)
+    # User-requested — optional, carried over onto the resulting Visitor
+    # the same way photo_key/latitude/longitude already are (see
+    # visitor_service._attach_entered_visitor).
+    visitor_mobile: Mapped[str | None] = mapped_column(String(15), nullable=True)
     status: Mapped[WalkInRequestStatus] = mapped_column(
         pg_enum(WalkInRequestStatus, "walk_in_request_status_enum"),
         nullable=False,

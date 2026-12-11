@@ -387,7 +387,7 @@ async def _attach_entered_visitor(
     for dedup purposes here."""
     visitor = Visitor(
         society_id=request.society_id, property_id=request.property_id, resident_id=resident_id,
-        visitor_name=request.visitor_name, visitor_mobile=None, visit_date=date.today(),
+        visitor_name=request.visitor_name, visitor_mobile=request.visitor_mobile, visit_date=date.today(),
         status=VisitorStatus.ENTERED, approval_type=VisitorApprovalType.ONE_TIME,
         idempotency_key=uuid.uuid4(),
     )
@@ -407,6 +407,7 @@ async def _attach_entered_visitor(
 
 async def create_walk_in_request(
     db: AsyncSession, society_id: uuid.UUID, guard_id: uuid.UUID, house_number: str, visitor_name: str,
+    visitor_mobile: str | None = None,
     photo_key: str | None = None, latitude: float | None = None, longitude: float | None = None,
 ) -> tuple[VisitorWalkInRequest, str, list[uuid.UUID]]:
     """User-requested: a flat's visitor rule now actually decides what
@@ -446,7 +447,7 @@ async def create_walk_in_request(
 
     request = VisitorWalkInRequest(
         society_id=society_id, property_id=prop.id, guard_id=guard_id,
-        visitor_name=visitor_name,
+        visitor_name=visitor_name, visitor_mobile=visitor_mobile,
         status=WalkInRequestStatus.PENDING if requires_approval else WalkInRequestStatus.ALLOWED,
         photo_key=photo_key, latitude=latitude, longitude=longitude,
     )

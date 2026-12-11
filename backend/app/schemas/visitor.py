@@ -50,6 +50,9 @@ class GuardVisitorOut(BaseModel):
     visitor_name: str
     visitor_mobile: str | None
     visit_date: date
+    # User-requested: when this pre-approval/walk-in was actually logged
+    # (date + time) — visit_date alone is just a day, no time of day.
+    created_at: datetime
     status: VisitorStatus
     approval_type: VisitorApprovalType
     # For ALL_TIME visitors, status never changes from PRE_APPROVED/
