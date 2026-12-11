@@ -118,6 +118,12 @@ class EntrySource(str, enum.Enum):
     MAINTENANCE_PAYMENT = "MAINTENANCE_PAYMENT"
     EXPENSE_BILL = "EXPENSE_BILL"
     ADJUSTMENT = "ADJUSTMENT"
+    # User-requested: a vacant property (zero active Residents) has
+    # nobody who can submit a Payment for its maintenance due — this is
+    # Admin recording that the (non-resident) owner paid in person
+    # (cash/UPI), via maintenance_service.mark_due_paid_manually, never
+    # through the Resident Payment flow.
+    VACANT_DUE_SETTLEMENT = "VACANT_DUE_SETTLEMENT"
 
 
 class TodoStatus(str, enum.Enum):

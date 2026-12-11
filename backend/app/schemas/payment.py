@@ -62,6 +62,24 @@ class MaintenanceDueOut(BaseModel):
     penalty_amount: float
     # amount + penalty_amount, for display convenience.
     total_amount: float
+    # User-requested: a vacant property (zero active Residents) has no
+    # one who can submit a Payment for this due — set when Admin instead
+    # recorded that the owner paid in person (maintenance_service.
+    # mark_due_paid_manually), same "who/when" shape as penalty_waived_*.
+    manually_settled_at: datetime | None
+    manually_settled_by: uuid.UUID | None
+    manual_settlement_method: PaymentMethod | None
+    manual_settlement_note: str | None
+
+
+class MarkDuePaidManuallyIn(BaseModel):
+    """Admin settling a vacant property's due — see
+    maintenance_service.mark_due_paid_manually. Only MANUAL_CASH/
+    MANUAL_UPI make sense here (not MOCK_ONLINE/RAZORPAY, which only
+    ever reach PAID through their own gateway/test flow)."""
+
+    payment_method: PaymentMethod
+    note: str | None = Field(default=None, max_length=255)
 
 
 class MaintenanceDueByLocationOut(BaseModel):

@@ -23,6 +23,7 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
   const [rejecting, setRejecting] = useState<PaymentOut | null>(null);
   const [correcting, setCorrecting] = useState<PaymentOut | null>(null);
   const [viewingProof, setViewingProof] = useState<PaymentOut | null>(null);
+  const [settlingManually, setSettlingManually] = useState<MaintenanceDueOut | null>(null);
   const [page, setPage] = useState(0);
   const pageSize = 20;
 
@@ -52,6 +53,8 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
   });
   const houseNumberFor = (propertyId: string) =>
     propertiesQuery.data?.find((p) => p.id === propertyId)?.house_number ?? "—";
+  const isVacant = (propertyId: string) =>
+    propertiesQuery.data?.find((p) => p.id === propertyId)?.is_occupied === false;
 
   const approve = useMutation({
     mutationFn: (id: string) => paymentsApi.approve(id),
@@ -134,12 +137,25 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
               },
               { header: "Total", render: (d) => `₹${d.total_amount.toLocaleString("en-IN")}` },
               { header: "Due date", render: (d) => new Date(d.due_date).toLocaleDateString("en-IN") },
-              { header: "Status", render: (d) => <Badge status={d.status}>{d.status}</Badge> },
+              {
+                header: "Status",
+                render: (d) => (
+                  <div className="space-y-1">
+                    <Badge status={d.status}>{d.status}</Badge>
+                    {d.manually_settled_at && (
+                      <p className="text-xs text-navy-muted">
+                        Settled manually ({d.manual_settlement_method === "MANUAL_CASH" ? "Cash" : "UPI"}) on{" "}
+                        {new Date(d.manually_settled_at).toLocaleDateString("en-IN")}
+                      </p>
+                    )}
+                  </div>
+                ),
+              },
               {
                 header: "",
-                render: (d) =>
-                  canGenerateBills && d.penalty_enabled && !d.penalty_waived && d.penalty_amount > 0 ? (
-                    <div className="flex justify-end">
+                render: (d) => (
+                  <div className="flex gap-2 justify-end">
+                    {canGenerateBills && d.penalty_enabled && !d.penalty_waived && d.penalty_amount > 0 && (
                       <Button
                         variant="secondary"
                         loading={waivePenalty.isPending && waivePenalty.variables === d.id}
@@ -147,8 +163,14 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
                       >
                         Waive penalty
                       </Button>
-                    </div>
-                  ) : null,
+                    )}
+                    {canGenerateBills && d.status === "PENDING" && isVacant(d.property_id) && (
+                      <Button variant="secondary" onClick={() => setSettlingManually(d)}>
+                        Mark paid (vacant)
+                      </Button>
+                    )}
+                  </div>
+                ),
               },
             ]}
             rows={duesQuery.data}
@@ -235,6 +257,18 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
 
       {viewingProof && (
         <ProofModal payment={viewingProof} onClose={() => setViewingProof(null)} />
+      )}
+
+      {settlingManually && (
+        <ManualSettlementModal
+          due={settlingManually}
+          houseNumber={houseNumberFor(settlingManually.property_id)}
+          onClose={() => setSettlingManually(null)}
+          onSuccess={() => {
+            setSettlingManually(null);
+            invalidateAll();
+          }}
+        />
       )}
     </div>
   );
@@ -351,6 +385,61 @@ function GenerateBillsModal({ onClose, onSuccess }: { onClose: () => void; onSuc
           <Button loading={generate.isPending} disabled={!canSubmit} onClick={() => generate.mutate()}>
             Generate
           </Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+function ManualSettlementModal({
+  due, houseNumber, onClose, onSuccess,
+}: { due: MaintenanceDueOut; houseNumber: string; onClose: () => void; onSuccess: () => void }) {
+  const [method, setMethod] = useState<"MANUAL_CASH" | "MANUAL_UPI">("MANUAL_CASH");
+  const [note, setNote] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const settle = useMutation({
+    mutationFn: () => paymentsApi.markDuePaidManually(due.id, method, note.trim() || undefined),
+    onSuccess,
+    onError: (e) => setError(apiErrorMessage(e, "Could not mark this due as paid.")),
+  });
+
+  return (
+    <Modal open onClose={onClose} title={`Mark paid — ${houseNumber}`}>
+      <div className="space-y-4">
+        <p className="text-xs text-navy-muted">
+          This flat/house is vacant — no Resident can submit a payment for it. Use this only when the owner has
+          actually paid you in person (cash/UPI); it records ₹{due.total_amount.toLocaleString("en-IN")} as
+          received and marks this due PAID right away.
+        </p>
+        <div>
+          <label className="block text-sm text-navy-muted mb-1">How was it paid?</label>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => setMethod("MANUAL_CASH")}
+              className={`flex-1 rounded border px-3 py-2 text-sm ${
+                method === "MANUAL_CASH" ? "border-navy bg-navy/5 text-navy font-medium" : "border-line text-navy-muted"
+              }`}
+            >
+              Cash
+            </button>
+            <button
+              type="button"
+              onClick={() => setMethod("MANUAL_UPI")}
+              className={`flex-1 rounded border px-3 py-2 text-sm ${
+                method === "MANUAL_UPI" ? "border-navy bg-navy/5 text-navy font-medium" : "border-line text-navy-muted"
+              }`}
+            >
+              UPI
+            </button>
+          </div>
+        </div>
+        <Input label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Collected from owner at the gate" />
+        {error && <p className="text-sm text-danger">{error}</p>}
+        <div className="flex gap-2 justify-end pt-2">
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button loading={settle.isPending} onClick={() => settle.mutate()}>Mark as paid</Button>
         </div>
       </div>
     </Modal>
