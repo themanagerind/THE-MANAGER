@@ -328,6 +328,7 @@ function FloorsStep({
 }) {
   const [selectedWingId, setSelectedWingId] = useState("");
   const [newFloor, setNewFloor] = useState("");
+  const [floorCount, setFloorCount] = useState("");
   const selectedWing = wings.find((w) => w.id === selectedWingId);
   const hasRows = locations.some((l) => l.location_type === "ROW");
 
@@ -422,6 +423,23 @@ function FloorsStep({
               }}
             >
               Add floor
+            </Button>
+          </div>
+          <div className="flex gap-2 items-end pt-2 border-t border-line">
+            <Input
+              label="This Wing has this many floors" type="number" value={floorCount}
+              onChange={(e) => setFloorCount(e.target.value)}
+              placeholder="e.g. 5"
+            />
+            <Button
+              disabled={!floorCount.trim() || Number(floorCount) < 1}
+              onClick={() => {
+                const total = Number(floorCount);
+                for (let f = 1; f <= total; f += 1) addFloorToWing(selectedWingId, f);
+                setFloorCount("");
+              }}
+            >
+              Create all floors
             </Button>
           </div>
         </>
