@@ -34,6 +34,9 @@ export interface PropertyOut {
   floors_above_ground: number;
   status: string;
   created_at: string;
+  /** Set on a house merged into another: drawn inside that main house's
+   * outline and billed through it. */
+  merged_into_id: string | null;
   /** Whether an active Resident (owner/tenant) is currently linked —
    * powers the Structure Overview diagram's occupied/vacant coloring. */
   is_occupied: boolean;

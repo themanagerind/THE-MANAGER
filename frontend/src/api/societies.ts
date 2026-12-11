@@ -197,9 +197,10 @@ export const societiesApi = {
   ) => apiClient.post<PropertyOut[]>(`/societies/${id}/structure/flats`, { wings }),
   /** Bulk-generates every row/house at ground-floor-only — extra storeys
    * per house are set afterward via updatePropertyFloors. */
-  generateBungalowStructure: (id: string, rowCount: number, housesPerRow: number) =>
+  generateBungalowStructure: (id: string, rows: number | string[], housesPerRow: number) =>
     apiClient.post<PropertyOut[]>(`/societies/${id}/structure/bungalows`, {
-      row_count: rowCount, houses_per_row: housesPerRow,
+      ...(Array.isArray(rows) ? { row_names: rows } : { row_count: rows }),
+      houses_per_row: housesPerRow,
     }),
   listProperties: (id: string) => apiClient.get<PropertyOut[]>(`/societies/${id}/properties`),
   updatePropertyFloors: (societyId: string, propertyId: string, floorsAboveGround: number) =>
@@ -235,6 +236,13 @@ export const societiesApi = {
    * approvals are in. */
   requestPropertyDeletion: (societyId: string, propertyId: string) =>
     apiClient.post<PropertyDeleteRequestOut>(`/societies/${societyId}/properties/${propertyId}/delete-request`),
+  /** Folds `mergePropertyId` into `mainPropertyId` — drawn as one, billed once. */
+  mergeProperty: (societyId: string, mainPropertyId: string, mergePropertyId: string) =>
+    apiClient.post<PropertyOut>(`/societies/${societyId}/properties/${mainPropertyId}/merge`, {
+      merge_property_id: mergePropertyId,
+    }),
+  unmergeProperty: (societyId: string, propertyId: string) =>
+    apiClient.delete<PropertyOut>(`/societies/${societyId}/properties/${propertyId}/merge`),
 };
 
 export const propertyDeleteRequestsApi = {

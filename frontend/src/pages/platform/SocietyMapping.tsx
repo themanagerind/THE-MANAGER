@@ -137,6 +137,7 @@ export function SocietyMapping() {
           locations={locations}
           locationsQueryKey={locationsQueryKey}
           structureType={society?.structure_type}
+          properties={propertiesQuery.data ?? []}
         />
       )}
 
@@ -183,8 +184,11 @@ export function SocietyMapping() {
 }
 
 function LocationsStep({
-  societyId, locations, locationsQueryKey, structureType,
-}: { societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[]; structureType: HouseType | undefined }) {
+  societyId, locations, locationsQueryKey, structureType, properties,
+}: {
+  societyId: string; locations: SocietyLocationOut[]; locationsQueryKey: unknown[];
+  structureType: HouseType | undefined; properties: PropertyOut[];
+}) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [error, setError] = useState<string | null>(null);
@@ -215,7 +219,13 @@ function LocationsStep({
       {locations.length > 0 && (
         <ul className="space-y-1">
           {locations.map((l) => (
-            <LocationRow key={l.id} societyId={societyId} location={l} locationsQueryKey={locationsQueryKey} />
+            <LocationRow
+              key={l.id} societyId={societyId} location={l} locationsQueryKey={locationsQueryKey}
+              unitNumbers={properties
+                .filter((p) => p.location_id === l.id)
+                .map((p) => p.house_number)
+                .sort((a, b) => a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" }))}
+            />
           ))}
         </ul>
       )}
@@ -236,8 +246,8 @@ function LocationsStep({
 }
 
 function LocationRow({
-  societyId, location, locationsQueryKey,
-}: { societyId: string; location: SocietyLocationOut; locationsQueryKey: unknown[] }) {
+  societyId, location, locationsQueryKey, unitNumbers,
+}: { societyId: string; location: SocietyLocationOut; locationsQueryKey: unknown[]; unitNumbers: string[] }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
   const [name, setName] = useState(location.name);
@@ -249,6 +259,8 @@ function LocationRow({
       setEditing(false);
       setError(null);
       void queryClient.invalidateQueries({ queryKey: locationsQueryKey });
+      // The backend renames this Row/Wing's flats/houses too (R1-1 -> A-1).
+      void queryClient.invalidateQueries({ queryKey: ["platform", "societies", societyId, "properties"] });
     },
     onError: (e) => setError(apiErrorMessage(e, "Couldn't rename this.")),
   });
@@ -272,7 +284,16 @@ function LocationRow({
     return (
       <li className="text-sm text-ink flex items-center gap-2 px-3 py-2 border border-line rounded">
         <span className="text-xs text-navy-muted w-10 shrink-0">{location.location_type === "WING" ? "Wing" : "Row"}</span>
-        <span className="flex-1">{location.name}</span>
+        <span className="flex-1 min-w-0">
+          {location.name}
+          <span className="block text-xs text-navy-muted truncate">
+            {unitNumbers.length === 0
+              ? `No ${location.location_type === "WING" ? "flats" : "houses"} yet`
+              : `${unitNumbers.length} ${location.location_type === "WING" ? "flat(s)" : "house(s)"}: ` +
+                unitNumbers.slice(0, 6).join(", ") +
+                (unitNumbers.length > 6 ? ", …" : "")}
+          </span>
+        </span>
         <button
           type="button"
           onClick={() => { setName(location.name); setError(null); setEditing(true); }}
@@ -328,6 +349,7 @@ function FloorsStep({
 }) {
   const [selectedWingId, setSelectedWingId] = useState("");
   const [newFloor, setNewFloor] = useState("");
+  const [floorCount, setFloorCount] = useState("");
   const selectedWing = wings.find((w) => w.id === selectedWingId);
   const hasRows = locations.some((l) => l.location_type === "ROW");
 
@@ -424,6 +446,23 @@ function FloorsStep({
               Add floor
             </Button>
           </div>
+          <div className="flex gap-2 items-end pt-2 border-t border-line">
+            <Input
+              label="This Wing has this many floors" type="number" value={floorCount}
+              onChange={(e) => setFloorCount(e.target.value)}
+              placeholder="e.g. 5"
+            />
+            <Button
+              disabled={!floorCount.trim() || Number(floorCount) < 1}
+              onClick={() => {
+                const total = Number(floorCount);
+                for (let f = 1; f <= total; f += 1) addFloorToWing(selectedWingId, f);
+                setFloorCount("");
+              }}
+            >
+              Create all floors
+            </Button>
+          </div>
         </>
       )}
     </div>
@@ -503,9 +542,16 @@ function UnitsStep({
         entries.filter((_, i) => results[i].status === "fulfilled").map((e) => e.index)
       );
       setUnitNumbers((prev) => prev.map((v, i) => (succeededIndexes.has(i) ? "" : v)));
+      const duplicates = entries
+        .filter((_, i) => results[i].status === "rejected")
+        .map((e) => properties.find((p) => p.house_number === `${unitPrefix}${e.suffix}`))
+        .filter((p): p is PropertyOut => !!p)
+        .map((p) => (p.floor_number != null ? `${p.house_number} (already on Floor ${p.floor_number})` : `${p.house_number} (already exists)`));
       setError(
-        `${entries.length - failedCount} of ${entries.length} unit(s) saved — ${failedCount} failed ` +
-          `(likely a duplicate number). Fix and retry those below.`
+        `${entries.length - failedCount} of ${entries.length} unit(s) saved — ${failedCount} failed. ` +
+          (duplicates.length > 0
+            ? `${duplicates.join(", ")} — use Edit on that floor to move it here instead of adding it again.`
+            : "Likely a duplicate number — fix and retry those below.")
       );
     }
   }
@@ -513,6 +559,7 @@ function UnitsStep({
   return (
     <div className="space-y-3 max-w-md">
       {rows.length > 0 && <AddFloorToHouse societyId={societyId} rows={rows} properties={properties} onChanged={onUnitsChanged} />}
+      {rows.length > 0 && <MergeHouses societyId={societyId} rows={rows} properties={properties} onChanged={onUnitsChanged} />}
 
       <p className="text-sm text-navy-muted">
         Pick a Wing (then a floor) or a Row, say how many flats/houses are on it, then type each one's actual
@@ -660,6 +707,127 @@ function UnitsStep({
   );
 }
 
+/** Two houses on a Row billed and drawn as one: the merged house sits
+ * inside the main house's outline and gets no monthly bill of its own. */
+function MergeHouses({
+  societyId, rows, properties, onChanged,
+}: {
+  societyId: string;
+  rows: SocietyLocationOut[];
+  properties: PropertyOut[];
+  onChanged: () => void;
+}) {
+  const [rowId, setRowId] = useState("");
+  const [mainId, setMainId] = useState("");
+  const [mergeId, setMergeId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const housesInRow = properties
+    .filter((p) => p.location_id === rowId)
+    .sort((a, b) => a.house_number.localeCompare(b.house_number, undefined, { numeric: true, sensitivity: "base" }));
+  const hasMergedIn = (id: string) => housesInRow.some((p) => p.merged_into_id === id);
+  const mainChoices = housesInRow.filter((p) => !p.merged_into_id);
+  const mergeChoices = housesInRow.filter((p) => p.id !== mainId && !p.merged_into_id && !hasMergedIn(p.id));
+  const merges = housesInRow.filter((p) => p.merged_into_id);
+  const numberOf = (id: string | null) => properties.find((p) => p.id === id)?.house_number ?? "";
+
+  const merge = useMutation({
+    mutationFn: () => societiesApi.mergeProperty(societyId, mainId, mergeId),
+    onSuccess: () => {
+      setMergeId("");
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't merge these houses.")),
+  });
+  const unmerge = useMutation({
+    mutationFn: (id: string) => societiesApi.unmergeProperty(societyId, id),
+    onSuccess: () => {
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't unmerge.")),
+  });
+
+  const selectClass = "w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy";
+
+  return (
+    <div className="space-y-2 border border-line rounded p-3 bg-paper">
+      <p className="text-sm font-medium text-navy">Merge two houses</p>
+      <p className="text-xs text-navy-muted">
+        The second house is drawn inside the main house&apos;s outline and gets no monthly bill of its own — only
+        the main house is billed. Bills already generated stay as they are.
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">Row</label>
+          <select
+            value={rowId}
+            onChange={(e) => { setRowId(e.target.value); setMainId(""); setMergeId(""); setError(null); }}
+            className={selectClass}
+          >
+            <option value="">Select a Row</option>
+            {rows.map((r) => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">Main house (billed)</label>
+          <select
+            value={mainId}
+            onChange={(e) => { setMainId(e.target.value); setMergeId(""); setError(null); }}
+            disabled={!rowId}
+            className={selectClass}
+          >
+            <option value="">Select a house</option>
+            {mainChoices.map((h) => (
+              <option key={h.id} value={h.id}>{h.house_number}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">House to merge into it</label>
+          <select
+            value={mergeId}
+            onChange={(e) => { setMergeId(e.target.value); setError(null); }}
+            disabled={!mainId}
+            className={selectClass}
+          >
+            <option value="">Select a house</option>
+            {mergeChoices.map((h) => (
+              <option key={h.id} value={h.id}>{h.house_number}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <Button variant="secondary" loading={merge.isPending} disabled={!mainId || !mergeId} onClick={() => merge.mutate()}>
+        Merge
+      </Button>
+      {merges.length > 0 && (
+        <ul className="space-y-1">
+          {merges.map((m) => (
+            <li key={m.id} className="flex items-center gap-2 text-sm text-ink">
+              <span className="flex-1">
+                {m.house_number} merged into {numberOf(m.merged_into_id)}
+              </span>
+              <button
+                type="button"
+                onClick={() => unmerge.mutate(m.id)}
+                disabled={unmerge.isPending}
+                className="text-xs text-navy-muted hover:text-danger underline"
+              >
+                Unmerge
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="text-xs text-danger">{error}</p>}
+    </div>
+  );
+}
+
 /**
  * User-requested replacement for "scroll the whole Row's house list to
  * find one, then click its buried + Add floor" — three boxes instead:
@@ -682,7 +850,7 @@ function AddFloorToHouse({
   const [houseNumberDraft, setHouseNumberDraft] = useState("");
   const [floorsAboveGround, setFloorsAboveGround] = useState("0");
   const [error, setError] = useState<string | null>(null);
-  const [deleteRequested, setDeleteRequested] = useState<string | null>(null);
+  const [deleteRequested, setDeleteRequested] = useState<{ houseNumber: string; deleted: boolean } | null>(null);
 
   const housesInRow = properties
     .filter((p) => p.location_id === rowId)
@@ -717,8 +885,9 @@ function AddFloorToHouse({
   // Row, before the real delete happens (property_delete_service).
   const remove = useMutation({
     mutationFn: () => societiesApi.requestPropertyDeletion(societyId, selectedHouse!.id),
-    onSuccess: () => {
-      setDeleteRequested(selectedHouse?.house_number ?? null);
+    onSuccess: (r) => {
+      // No Admin in the society yet -> nobody to approve, so it's deleted now.
+      setDeleteRequested({ houseNumber: selectedHouse?.house_number ?? "", deleted: r.data.status === "APPROVED" });
       setHouseId("");
       setEditing(false);
       setError(null);
@@ -729,7 +898,10 @@ function AddFloorToHouse({
 
   function handleDelete() {
     if (!selectedHouse) return;
-    if (window.confirm(`Request deletion of "${selectedHouse.house_number}"? It won't be removed until the Admin (and Sub-admin, if one covers this Row) approves.`)) {
+    if (window.confirm(
+      `Delete "${selectedHouse.house_number}"? If this society has an Admin, it won't be removed until the Admin ` +
+        `(and Sub-admin, if one covers this Row) approves. With no Admin yet, it's deleted right away.`
+    )) {
       setDeleteRequested(null);
       remove.mutate();
     }
@@ -875,8 +1047,10 @@ function AddFloorToHouse({
 
       {deleteRequested && (
         <p className="text-xs text-navy-muted">
-          Delete requested for &quot;{deleteRequested}&quot; — waiting on the Admin (and Sub-admin, if one covers
-          this Row) to approve before it's actually removed.
+          {deleteRequested.deleted
+            ? `"${deleteRequested.houseNumber}" deleted — this society has no Admin yet, so no approval was needed.`
+            : `Delete requested for "${deleteRequested.houseNumber}" — waiting on the Admin (and Sub-admin, if one ` +
+              `covers this Row) to approve before it's actually removed.`}
         </p>
       )}
       {error && <p className="text-xs text-danger">{error}</p>}

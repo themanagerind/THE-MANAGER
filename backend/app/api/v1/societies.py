@@ -13,6 +13,7 @@ from app.schemas.property import (
     PropertyCreateIn,
     PropertyDeleteRequestOut,
     PropertyFloorsUpdateIn,
+    PropertyMergeIn,
     PropertyOut,
     PropertyUpdateIn,
     SocietyLocationCreateIn,
@@ -344,6 +345,32 @@ async def request_property_deletion(
     once property_delete_service finalizes it."""
     req = await property_delete_service.request_property_deletion(db, society_id, property_id, current.user_id)
     return PropertyDeleteRequestOut.model_validate(req)
+
+
+@router.post("/{society_id}/properties/{property_id}/merge", response_model=PropertyOut)
+async def merge_society_property(
+    society_id: uuid.UUID,
+    property_id: uuid.UUID,
+    body: PropertyMergeIn,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.PLATFORM_OWNER))],
+) -> PropertyOut:
+    """Merges body.merge_property_id into this (main) house — drawn as one,
+    billed once. Returns the house that was merged in."""
+    prop = await property_service.merge_property(db, society_id, property_id, body.merge_property_id)
+    return PropertyOut.model_validate(prop)
+
+
+@router.delete("/{society_id}/properties/{property_id}/merge", response_model=PropertyOut)
+async def unmerge_society_property(
+    society_id: uuid.UUID,
+    property_id: uuid.UUID,
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.PLATFORM_OWNER))],
+) -> PropertyOut:
+    """Splits this merged house back out from the house it was merged into."""
+    prop = await property_service.unmerge_property(db, society_id, property_id)
+    return PropertyOut.model_validate(prop)
 
 
 @router.patch("/{society_id}/properties/{property_id}/floors", response_model=PropertyOut)

@@ -70,9 +70,12 @@ export function PlatformSocieties() {
     queryFn: () => adminsApi.pending().then((r) => r.data),
   });
 
-  const toggleStatus = useMutation({
-    mutationFn: (society: SocietyOut) =>
-      societiesApi.updateStatus(society.id, society.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED"),
+  // Suspended societies live on their own page (Suspended Societies in the
+  // sidebar), where they can be reactivated — kept off this list.
+  const visibleSocieties = societiesQuery.data?.filter((s) => s.status !== "SUSPENDED");
+
+  const suspend = useMutation({
+    mutationFn: (society: SocietyOut) => societiesApi.updateStatus(society.id, "SUSPENDED"),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform", "societies"] }),
   });
 
@@ -100,10 +103,10 @@ export function PlatformSocieties() {
         {societiesQuery.isError && (
           <ErrorState message="Couldn't load societies." onRetry={() => societiesQuery.refetch()} />
         )}
-        {societiesQuery.data && societiesQuery.data.length === 0 && (
+        {visibleSocieties && visibleSocieties.length === 0 && (
           <EmptyState title="No societies yet" description="Create the first one to get started." />
         )}
-        {societiesQuery.data && societiesQuery.data.length > 0 && (
+        {visibleSocieties && visibleSocieties.length > 0 && (
           <Table<SocietyOut>
             keyFor={(s) => s.id}
             columns={[
@@ -150,20 +153,24 @@ export function PlatformSocieties() {
                       Mapping
                     </Link>
                     <Button variant="secondary" onClick={() => setEditing(s)}>Edit</Button>
-                    {s.status !== "PENDING" && (
+                    {s.status === "ACTIVE" && (
                       <Button
                         variant="secondary"
-                        loading={toggleStatus.isPending && toggleStatus.variables?.id === s.id}
-                        onClick={() => toggleStatus.mutate(s)}
+                        loading={suspend.isPending && suspend.variables?.id === s.id}
+                        onClick={() => {
+                          if (window.confirm(`Suspend "${s.name}"? It moves to Suspended Societies, where you can reactivate it.`)) {
+                            suspend.mutate(s);
+                          }
+                        }}
                       >
-                        {s.status === "SUSPENDED" ? "Reactivate" : "Suspend"}
+                        Suspend
                       </Button>
                     )}
                   </div>
                 ),
               },
             ]}
-            rows={societiesQuery.data}
+            rows={visibleSocieties}
           />
         )}
       </section>
@@ -262,8 +269,14 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
   const [createdHouses, setCreatedHouses] = useState<PropertyOut[] | null>(null);
   const [structureError, setStructureError] = useState<string | null>(null);
 
-  const bungalowFieldsFilled = [rowCount, housesPerRow].filter((v) => v.trim() !== "").length;
-  const bungalowPartial = bungalowFieldsFilled > 0 && bungalowFieldsFilled < 2;
+  // Row names typed below are the Rows — houses go into those, rather than a
+  // second, generic "Row 1".."Row N" set alongside them.
+  const namedRows = structureType === "BUNGALOW" ? locations.map((l) => l.name.trim()).filter(Boolean) : [];
+  const useNamedRows = namedRows.length > 0;
+  const bungalowFields = useNamedRows ? [housesPerRow] : [rowCount, housesPerRow];
+  const bungalowFieldsFilled = bungalowFields.filter((v) => v.trim() !== "").length;
+  const bungalowComplete = bungalowFieldsFilled === bungalowFields.length;
+  const bungalowPartial = bungalowFieldsFilled > 0 && !bungalowComplete;
   const structureIncomplete = structureType === "BUNGALOW" && bungalowPartial;
 
   const create = useMutation({
@@ -281,9 +294,11 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
 
       let houses: PropertyOut[] | null = null;
       let structureErr: string | null = null;
-      if (structureType === "BUNGALOW" && bungalowFieldsFilled === 2) {
+      if (structureType === "BUNGALOW" && bungalowComplete) {
         try {
-          const r = await societiesApi.generateBungalowStructure(society.id, Number(rowCount), Number(housesPerRow));
+          const r = await societiesApi.generateBungalowStructure(
+            society.id, useNamedRows ? namedRows : Number(rowCount), Number(housesPerRow)
+          );
           houses = r.data;
         } catch (e) {
           structureErr = apiErrorMessage(
@@ -404,7 +419,9 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <Input label="Rows" type="number" value={rowCount} onChange={(e) => setRowCount(e.target.value)} />
+                {!useNamedRows && (
+                  <Input label="Rows" type="number" value={rowCount} onChange={(e) => setRowCount(e.target.value)} />
+                )}
                 <Input
                   label="Houses/row"
                   type="number"
@@ -412,6 +429,12 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
                   onChange={(e) => setHousesPerRow(e.target.value)}
                 />
               </div>
+              {useNamedRows && (
+                <p className="text-xs text-navy-muted mt-1">
+                  Houses will be created inside the {namedRows.length} Row(s) named below — e.g.{" "}
+                  {namedRows[0]}-1, {namedRows[0]}-2… No extra "Row 1, Row 2" Rows are made.
+                </p>
+              )}
               <p className="text-xs text-navy-muted mt-1">
                 Every house starts at ground floor only — set additional storeys per house after creating.
               </p>
@@ -649,6 +672,7 @@ function LocationRow({
       setError(null);
       setEditing(false);
       void queryClient.invalidateQueries({ queryKey: locationsQueryKey });
+      void queryClient.invalidateQueries({ queryKey: ["platform", "societies", societyId, "properties"] });
     },
     onError: (e) => setError(apiErrorMessage(e, "Couldn't update.")),
   });

@@ -162,7 +162,9 @@ export function AdminProperties() {
  * the Society Mapping page's "Add a floor to an existing house" tool
  * needs this Admin's sign-off (and the Row's Sub-admin's too, if one is
  * scoped there) before it's actually removed. */
-function PendingDeleteRequests() {
+/** Also shown on the Admin Overview — Admins land there first, and the
+ * request only ever reached them here, so it went unnoticed. */
+export function PendingDeleteRequests() {
   const queryClient = useQueryClient();
   const [reasonDrafts, setReasonDrafts] = useState<Record<string, string>>({});
   const [error, setError] = useState<string | null>(null);
@@ -183,6 +185,9 @@ function PendingDeleteRequests() {
     onError: (e) => setError(apiErrorMessage(e, "Couldn't record your decision.")),
   });
 
+  if (query.isError) {
+    return <ErrorState message="Couldn't load house deletion requests." onRetry={() => query.refetch()} />;
+  }
   if (!query.data || query.data.length === 0) return null;
 
   return (

@@ -63,7 +63,11 @@ async def generate_monthly_bills(
 
     properties = (
         await db.execute(
-            select(Property).where(Property.society_id == society_id, Property.status == "ACTIVE")
+            select(Property).where(
+                Property.society_id == society_id,
+                Property.status == "ACTIVE",
+                Property.merged_into_id.is_(None),  # billed through the house it's merged into
+            )
         )
     ).scalars().all()
     if not properties:

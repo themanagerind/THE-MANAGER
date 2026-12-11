@@ -274,3 +274,86 @@ async def test_duplicate_pending_request_for_same_property_is_rejected(client: A
         headers=owner_headers,
     )
     assert resp.status_code == 409
+
+
+async def _drop_admin(db_session: AsyncSession, admin_id: uuid.UUID, *, revoke: bool) -> None:
+    """Leaves the society with no Admin able to approve: either no Admin
+    role at all, or an Admin who isn't ACTIVE (signed up, not approved)."""
+    if revoke:
+        role = (await db_session.execute(select(UserRole).where(UserRole.user_id == admin_id))).scalar_one()
+        role.revoked_at = datetime.now(timezone.utc)
+    else:
+        admin = (await db_session.execute(select(User).where(User.id == admin_id))).scalar_one()
+        admin.status = UserStatus.PENDING
+    await db_session.commit()
+
+
+@pytest.mark.parametrize("revoke", [True, False])
+async def test_deletes_immediately_when_society_has_no_admin(client: AsyncClient, db_session: AsyncSession, revoke):
+    label = "g" if revoke else "h"
+    setup = await _seed_bungalow_society_with_house(db_session, label)
+    await _drop_admin(db_session, setup["admin_id"], revoke=revoke)
+    owner = await _seed_platform_owner(db_session, f"98000000{60 if revoke else 61}")
+    owner_headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{setup['society_id']}/properties/{setup['house_id']}/delete-request",
+        headers=owner_headers,
+    )
+    assert resp.status_code == 201
+    assert resp.json()["status"] == "APPROVED"
+
+    db_session.expire_all()
+    assert (
+        await db_session.execute(select(Property).where(Property.id == setup["house_id"]))
+    ).scalar_one_or_none() is None
+
+
+async def test_no_admin_still_waits_for_a_scoped_sub_admin(client: AsyncClient, db_session: AsyncSession):
+    setup = await _seed_bungalow_society_with_house(db_session, "i")
+    await _drop_admin(db_session, setup["admin_id"], revoke=True)
+    await _add_sub_admin_scope(db_session, setup["society_id"], setup["row_id"], "9i00000002")
+    owner = await _seed_platform_owner(db_session, "9800000062")
+    owner_headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{setup['society_id']}/properties/{setup['house_id']}/delete-request",
+        headers=owner_headers,
+    )
+    assert resp.status_code == 201
+    assert resp.json()["status"] == "PENDING"
+
+
+async def test_no_admin_delete_of_a_billed_house_changes_nothing(client: AsyncClient, db_session: AsyncSession):
+    from datetime import date
+
+    from app.models.payments import MaintenanceDue
+
+    setup = await _seed_bungalow_society_with_house(db_session, "j")
+    await _drop_admin(db_session, setup["admin_id"], revoke=True)
+    db_session.add(
+        MaintenanceDue(
+            society_id=setup["society_id"], property_id=setup["house_id"], amount=500,
+            due_date=date(2026, 12, 10), billing_month=date(2026, 12, 1),
+            generated_at=datetime.now(timezone.utc), updated_at=datetime.now(timezone.utc),
+        )
+    )
+    await db_session.commit()
+    owner = await _seed_platform_owner(db_session, "9800000063")
+    owner_headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+
+    resp = await client.post(
+        f"/api/v1/societies/{setup['society_id']}/properties/{setup['house_id']}/delete-request",
+        headers=owner_headers,
+    )
+    assert resp.status_code == 409
+
+    db_session.expire_all()
+    assert (
+        await db_session.execute(select(Property).where(Property.id == setup["house_id"]))
+    ).scalar_one_or_none() is not None
+    assert (
+        await db_session.execute(
+            select(PropertyDeleteRequest).where(PropertyDeleteRequest.property_id == setup["house_id"])
+        )
+    ).scalar_one_or_none() is None

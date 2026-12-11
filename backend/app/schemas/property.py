@@ -77,6 +77,8 @@ class PropertyOut(BaseModel):
     floors_above_ground: int
     status: str
     created_at: datetime
+    # The main house this one is merged into (drawn together, billed once).
+    merged_into_id: uuid.UUID | None = None
     # Whether an active Resident (owner/tenant) is currently linked — powers
     # the Structure Overview diagram's occupied (green) vs vacant (grey)
     # coloring. Not a DB column: property_service.list_properties computes
@@ -170,14 +172,39 @@ class FlatsStructureIn(BaseModel):
         return self
 
 
+class PropertyMergeIn(BaseModel):
+    """The house to fold into the main one (the path's property_id)."""
+
+    merge_property_id: uuid.UUID
+
+
 class BungalowStructureIn(BaseModel):
     """Generates `row_count` Rows, each with `houses_per_row` BUNGALOW
     properties — every house starts at its (always-implied) ground floor
     only; additional storeys are set per-house afterward via
     PropertyFloorsUpdateIn, since that varies house to house."""
 
-    row_count: int = Field(ge=1, le=_MAX_ROWS)
+    row_count: int | None = Field(default=None, ge=1, le=_MAX_ROWS)
+    # Fills the society's own named Rows (reusing ones already on record,
+    # houses numbered "<row name>-1".."-N") instead of generic "Row 1".."Row N"
+    # — otherwise typing names AND a count at creation left two sets of Rows,
+    # with every generic house still billed every month.
+    row_names: list[str] | None = Field(default=None, min_length=1, max_length=_MAX_ROWS)
     houses_per_row: int = Field(ge=1, le=_MAX_HOUSES_PER_ROW)
+
+    @model_validator(mode="after")
+    def _one_row_source(self) -> "BungalowStructureIn":
+        if (self.row_count is None) == (self.row_names is None):
+            raise ValueError("Give either row_count or row_names, not both")
+        if self.row_names is not None:
+            names = [n.strip() for n in self.row_names]
+            # house_number is VARCHAR(50); leave room for "-<house no.>".
+            if any(not n or len(n) > 45 for n in names):
+                raise ValueError("Each row name must be 1-45 characters")
+            if len(set(names)) != len(names):
+                raise ValueError("Row names must be unique")
+            self.row_names = names
+        return self
 
 
 class PropertyFloorsUpdateIn(BaseModel):
