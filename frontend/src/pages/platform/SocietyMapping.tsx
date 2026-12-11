@@ -728,7 +728,7 @@ function AddFloorToHouse({
   const [houseNumberDraft, setHouseNumberDraft] = useState("");
   const [floorsAboveGround, setFloorsAboveGround] = useState("0");
   const [error, setError] = useState<string | null>(null);
-  const [deleteRequested, setDeleteRequested] = useState<string | null>(null);
+  const [deleteRequested, setDeleteRequested] = useState<{ houseNumber: string; deleted: boolean } | null>(null);
 
   const housesInRow = properties
     .filter((p) => p.location_id === rowId)
@@ -763,8 +763,9 @@ function AddFloorToHouse({
   // Row, before the real delete happens (property_delete_service).
   const remove = useMutation({
     mutationFn: () => societiesApi.requestPropertyDeletion(societyId, selectedHouse!.id),
-    onSuccess: () => {
-      setDeleteRequested(selectedHouse?.house_number ?? null);
+    onSuccess: (r) => {
+      // No Admin in the society yet -> nobody to approve, so it's deleted now.
+      setDeleteRequested({ houseNumber: selectedHouse?.house_number ?? "", deleted: r.data.status === "APPROVED" });
       setHouseId("");
       setEditing(false);
       setError(null);
@@ -775,7 +776,10 @@ function AddFloorToHouse({
 
   function handleDelete() {
     if (!selectedHouse) return;
-    if (window.confirm(`Request deletion of "${selectedHouse.house_number}"? It won't be removed until the Admin (and Sub-admin, if one covers this Row) approves.`)) {
+    if (window.confirm(
+      `Delete "${selectedHouse.house_number}"? If this society has an Admin, it won't be removed until the Admin ` +
+        `(and Sub-admin, if one covers this Row) approves. With no Admin yet, it's deleted right away.`
+    )) {
       setDeleteRequested(null);
       remove.mutate();
     }
@@ -921,8 +925,10 @@ function AddFloorToHouse({
 
       {deleteRequested && (
         <p className="text-xs text-navy-muted">
-          Delete requested for &quot;{deleteRequested}&quot; — waiting on the Admin (and Sub-admin, if one covers
-          this Row) to approve before it's actually removed.
+          {deleteRequested.deleted
+            ? `"${deleteRequested.houseNumber}" deleted — this society has no Admin yet, so no approval was needed.`
+            : `Delete requested for "${deleteRequested.houseNumber}" — waiting on the Admin (and Sub-admin, if one ` +
+              `covers this Row) to approve before it's actually removed.`}
         </p>
       )}
       {error && <p className="text-xs text-danger">{error}</p>}

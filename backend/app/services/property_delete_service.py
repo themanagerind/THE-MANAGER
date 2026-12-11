@@ -14,8 +14,8 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import HouseType, LocationType, RoleRequestStatus
-from app.models.identity import Property, PropertyDeleteRequest, SocietyLocation, SubAdminScope
+from app.models.enums import HouseType, LocationType, Role, RoleRequestStatus, UserStatus
+from app.models.identity import Property, PropertyDeleteRequest, SocietyLocation, SubAdminScope, User, UserRole
 from app.services import property_service
 
 
@@ -58,6 +58,11 @@ async def request_property_deletion(
         )
     ).scalar_one_or_none()
 
+    # Nobody to ask yet (society still being set up, no Admin approved):
+    # the request would sit PENDING forever, so it's recorded as approved
+    # and the delete runs now.
+    nobody_to_approve = scope is None and not await _has_active_admin(db, society_id)
+
     req = PropertyDeleteRequest(
         society_id=society_id,
         property_id=property_id,
@@ -65,14 +70,35 @@ async def request_property_deletion(
         house_number=prop.house_number,
         requested_by=requested_by,
         requested_at=datetime.now(timezone.utc),
-        status=RoleRequestStatus.PENDING,
+        status=RoleRequestStatus.APPROVED if nobody_to_approve else RoleRequestStatus.PENDING,
         sub_admin_approval_required=scope is not None,
         sub_admin_id=scope.sub_admin_id if scope else None,
     )
     db.add(req)
-    await db.commit()
+    if nobody_to_approve:
+        await db.flush()
+        # Commits the request together with the delete, or rolls both back (409).
+        await property_service.delete_property(db, society_id, property_id)
+    else:
+        await db.commit()
     await db.refresh(req)
     return req
+
+
+async def _has_active_admin(db: AsyncSession, society_id: uuid.UUID) -> bool:
+    return (
+        await db.execute(
+            select(UserRole.id)
+            .join(User, User.id == UserRole.user_id)
+            .where(
+                User.society_id == society_id,
+                User.status == UserStatus.ACTIVE,
+                UserRole.role == Role.ADMIN,
+                UserRole.revoked_at.is_(None),
+            )
+            .limit(1)
+        )
+    ).first() is not None
 
 
 async def _finalize_if_ready(db: AsyncSession, req: PropertyDeleteRequest) -> None:
