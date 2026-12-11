@@ -187,7 +187,7 @@ async def test_society_creation_with_optional_locations(
     locations = (
         await db_session.execute(select(SocietyLocation).where(SocietyLocation.society_id == uuid.UUID(society_id)))
     ).scalars().all()
-    assert {loc.name for loc in locations} == {"Wing A", "Wing B"}
+    assert {loc.name for loc in locations} == {"WING A", "WING B"}
 
 
 async def test_society_creation_with_optional_gps_location(
@@ -340,11 +340,11 @@ async def test_platform_owner_can_list_and_add_society_locations(
         headers=headers,
     )
     assert resp.status_code == 200
-    assert resp.json()["name"] == "Wing A"
+    assert resp.json()["name"] == "WING A"  # stored in capitals
 
     resp = await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)
     assert resp.status_code == 200
-    assert [loc["name"] for loc in resp.json()] == ["Wing A"]
+    assert [loc["name"] for loc in resp.json()] == ["WING A"]
 
 
 async def test_society_locations_404_for_unknown_society(client: AsyncClient, db_session: AsyncSession):
@@ -403,7 +403,7 @@ async def test_platform_owner_can_rename_a_location(
         headers=headers,
     )
     assert resp.status_code == 200
-    assert resp.json()["name"] == "Wing A1"
+    assert resp.json()["name"] == "WING A1"
 
 
 async def test_platform_owner_cannot_retype_a_location_wrong_structure_type(
@@ -470,7 +470,7 @@ async def test_platform_owner_cannot_retype_a_location_already_in_use(
         headers=headers,
     )
     assert resp.status_code == 200
-    assert resp.json()["name"] == "Tower One"
+    assert resp.json()["name"] == "TOWER ONE"
 
 
 async def test_location_edit_404_for_unknown_location(
@@ -605,7 +605,7 @@ async def test_platform_owner_can_generate_flats_structure_with_per_wing_shape(
     locations = (
         await db_session.execute(select(SocietyLocation).where(SocietyLocation.society_id == society_id))
     ).scalars().all()
-    assert {loc.name for loc in locations} == {"Sunrise Tower", "Tower 2"}
+    assert {loc.name for loc in locations} == {"SUNRISE TOWER", "TOWER 2"}
     assert all(loc.location_type == "WING" for loc in locations)
 
 
@@ -732,7 +732,7 @@ async def test_platform_owner_can_generate_bungalow_structure_and_set_floors(
     locations = (
         await db_session.execute(select(SocietyLocation).where(SocietyLocation.society_id == society_id))
     ).scalars().all()
-    assert {loc.name for loc in locations} == {"Row 1", "Row 2"}
+    assert {loc.name for loc in locations} == {"ROW 1", "ROW 2"}
     assert all(loc.location_type == "ROW" for loc in locations)
 
     house_id = properties[0]["id"]
@@ -814,7 +814,7 @@ async def test_renaming_a_row_renames_its_houses(client: AsyncClient, db_session
     number that doesn't carry the old name, and other Rows, are untouched."""
     society_id, headers = await _bulk_bungalow_society(client, db_session)
     locations = (await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)).json()
-    row1 = next(loc for loc in locations if loc["name"] == "Row 1")
+    row1 = next(loc for loc in locations if loc["name"] == "ROW 1")
     for number in ("R1-1-1", "Gate Lodge"):
         resp = await client.post(
             f"/api/v1/societies/{society_id}/properties",
@@ -830,8 +830,8 @@ async def test_renaming_a_row_renames_its_houses(client: AsyncClient, db_session
     )
     assert resp.status_code == 200
     houses = await _houses_by_row(client, society_id, headers)
-    assert houses["A"] == ["A-1", "A-1-1", "A-2", "Gate Lodge"]
-    assert houses["Row 2"] == ["R2-1", "R2-2"]
+    assert houses["A"] == ["A-1", "A-1-1", "A-2", "GATE LODGE"]
+    assert houses["ROW 2"] == ["R2-1", "R2-2"]
 
     resp = await client.patch(
         f"/api/v1/societies/{society_id}/locations/{row1['id']}",
@@ -839,7 +839,7 @@ async def test_renaming_a_row_renames_its_houses(client: AsyncClient, db_session
         headers=headers,
     )
     assert resp.status_code == 200
-    assert (await _houses_by_row(client, society_id, headers))["A1"] == ["A1-1", "A1-1-1", "A1-2", "Gate Lodge"]
+    assert (await _houses_by_row(client, society_id, headers))["A1"] == ["A1-1", "A1-1-1", "A1-2", "GATE LODGE"]
 
 
 async def test_row_rename_that_would_clash_a_house_number_changes_nothing(
@@ -847,8 +847,8 @@ async def test_row_rename_that_would_clash_a_house_number_changes_nothing(
 ):
     society_id, headers = await _bulk_bungalow_society(client, db_session)
     locations = (await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)).json()
-    row1 = next(loc for loc in locations if loc["name"] == "Row 1")
-    row2 = next(loc for loc in locations if loc["name"] == "Row 2")
+    row1 = next(loc for loc in locations if loc["name"] == "ROW 1")
+    row2 = next(loc for loc in locations if loc["name"] == "ROW 2")
     resp = await client.post(
         f"/api/v1/societies/{society_id}/properties",
         json={"location_id": row2["id"], "house_number": "A-1", "house_type": "BUNGALOW"},
@@ -863,7 +863,7 @@ async def test_row_rename_that_would_clash_a_house_number_changes_nothing(
     )
     assert resp.status_code == 409
     houses = await _houses_by_row(client, society_id, headers)
-    assert houses["Row 1"] == ["R1-1", "R1-2"]
+    assert houses["ROW 1"] == ["R1-1", "R1-2"]
 
 
 @pytest.mark.parametrize(
@@ -1444,3 +1444,36 @@ async def test_society_search_is_rate_limited_per_ip(client: AsyncClient, db_ses
 
     resp = await client.get("/api/v1/societies/search", params={"q": "nonexistent society"})
     assert resp.status_code == 429
+
+
+async def test_lowercase_or_dictated_names_are_stored_in_capitals(client: AsyncClient, db_session: AsyncSession):
+    """Voice input comes back lower-case; dashboards show capitals anyway, so
+    a lower-case value only looked wrong outside them (e.g. signup)."""
+    owner = await _seed_platform_owner(db_session, "97" + str(uuid.uuid4().int)[:8])
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+    resp = await client.post(
+        "/api/v1/societies",
+        json=_create_society_body(
+            f"Caps {uuid.uuid4().hex[:6]}", structure_type="BUNGALOW",
+            locations=[{"name": " a 1 ", "location_type": "ROW"}],
+        ),
+        headers=headers,
+    )
+    society_id = resp.json()["id"]
+    row = (await client.get(f"/api/v1/societies/{society_id}/locations", headers=headers)).json()[0]
+    assert row["name"] == "A 1"
+
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/properties",
+        json={"location_id": row["id"], "house_number": "a 1-01", "house_type": "BUNGALOW"},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["house_number"] == "A 1-01"
+
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/structure/bungalows",
+        json={"row_names": ["b 2"], "houses_per_row": 1},
+        headers=headers,
+    )
+    assert [p["house_number"] for p in resp.json()] == ["B 2-1"]

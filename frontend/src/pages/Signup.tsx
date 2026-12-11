@@ -13,10 +13,12 @@ import type { RelationshipType } from "@/types/enums";
 type SignupRole = "RESIDENT" | "ADMIN";
 type Step = "society" | "details" | "done";
 
+// Names/numbers shown in capitals, as on every dashboard — older entries
+// (or dictated ones) may be stored lower-case.
 function propertyLabel(p: PropertyOut): string {
   const kind = p.house_type === "FLAT" ? "Flat" : "Bungalow";
   const floor = p.floor_number != null ? `, Floor ${p.floor_number}` : "";
-  return `${p.house_number} (${kind}${floor})${p.is_occupied ? " — occupied" : ""}`;
+  return `${p.house_number.toUpperCase()} (${kind}${floor})${p.is_occupied ? " — occupied" : ""}`;
 }
 
 /** Admin signup's unit link (Section 4 dual-role — every Admin CAN be
@@ -72,7 +74,7 @@ function UnitPicker({
           <option value="">Select Wing/Row</option>
           {sortedLocations.map((l) => (
             <option key={l.id} value={l.id}>
-              {l.name} ({l.location_type === "WING" ? "Wing" : "Row"})
+              {l.name.toUpperCase()} ({l.location_type === "WING" ? "Wing" : "Row"})
             </option>
           ))}
         </select>
@@ -105,7 +107,7 @@ function UnitPicker({
             <option value="">Select {hasFloors ? "flat" : "house"}</option>
             {flatChoices.map((p) => (
               <option key={p.id} value={p.id}>
-                {p.house_number}{p.is_occupied ? " — occupied" : ""}
+                {p.house_number.toUpperCase()}{p.is_occupied ? " — occupied" : ""}
               </option>
             ))}
           </select>
@@ -347,7 +349,7 @@ export function Signup() {
                       onClick={() => selectSociety(s)}
                       className="w-full text-left px-3 py-2 text-sm hover:bg-paper transition-colors"
                     >
-                      <span className="font-medium text-ink">{s.name}</span>
+                      <span className="font-medium text-ink uppercase">{s.name}</span>
                       {s.city && <span className="text-navy-muted"> — {s.city}</span>}
                     </button>
                   ))}
@@ -361,7 +363,7 @@ export function Signup() {
           <div className="space-y-4">
             <div className="flex items-center justify-between px-3 py-2 rounded bg-success/10 text-success text-sm">
               <span>
-                Joining <span className="font-medium">{society.name}</span>
+                Joining <span className="font-medium uppercase">{society.name}</span>
               </span>
               <button className="underline shrink-0 ml-2" onClick={() => setStep("society")}>
                 Change

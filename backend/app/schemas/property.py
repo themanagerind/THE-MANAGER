@@ -1,14 +1,22 @@
 """Property structure schemas — Section 11 (Flat/Bungalow, Wing/Row)."""
 import uuid
 from datetime import datetime
+from typing import Annotated
 
-from pydantic import BaseModel, Field, model_validator
+from pydantic import AfterValidator, BaseModel, Field, model_validator
 
 from app.models.enums import HouseType, LocationType, PropertyStatus, RoleRequestStatus
 
 
+# Wing/Row names and flat/house numbers are stored in capitals, however
+# they were typed (or dictated — voice input comes back lower-case): the
+# dashboards always showed them upper-cased, so a lower-case value only
+# surfaced on pages outside them (signup, notifications) and looked wrong.
+UpperStr = Annotated[str, AfterValidator(lambda v: v.strip().upper())]
+
+
 class SocietyLocationCreateIn(BaseModel):
-    name: str = Field(max_length=100)  # matches SocietyLocation.name's VARCHAR(100)
+    name: UpperStr = Field(max_length=100)  # matches SocietyLocation.name's VARCHAR(100)
     location_type: LocationType
 
 
@@ -18,7 +26,7 @@ class SocietyLocationUpdateIn(BaseModel):
     update_location enforces this; nothing in the DB itself would catch a
     Wing full of FLATs silently becoming a ROW)."""
 
-    name: str = Field(max_length=100)
+    name: UpperStr = Field(max_length=100)
     location_type: LocationType
 
 
@@ -34,7 +42,7 @@ class SocietyLocationOut(BaseModel):
 
 class PropertyCreateIn(BaseModel):
     location_id: uuid.UUID
-    house_number: str = Field(max_length=50)  # matches Property.house_number's VARCHAR(50)
+    house_number: UpperStr = Field(max_length=50)  # matches Property.house_number's VARCHAR(50)
     house_type: HouseType
     floor_number: int | None = None
 
@@ -52,7 +60,7 @@ class PropertyUpdateIn(BaseModel):
     SocietyLocationUpdateIn."""
 
     location_id: uuid.UUID
-    house_number: str = Field(max_length=50)
+    house_number: UpperStr = Field(max_length=50)
     house_type: HouseType
     floor_number: int | None = None
 
@@ -125,7 +133,7 @@ class WingSpec(BaseModel):
     buildings are uniform except for a handful of odd floors, so this
     avoids having to spell out every single floor's count."""
 
-    name: str | None = Field(default=None, max_length=100)
+    name: UpperStr | None = Field(default=None, max_length=100)
     floor_count: int = Field(ge=1, le=_MAX_FLOORS_PER_TOWER)
     flats_per_floor: int = Field(ge=1, le=_MAX_FLATS_PER_FLOOR)
     floor_overrides: list[FloorOverride] = []
@@ -197,7 +205,7 @@ class BungalowStructureIn(BaseModel):
         if (self.row_count is None) == (self.row_names is None):
             raise ValueError("Give either row_count or row_names, not both")
         if self.row_names is not None:
-            names = [n.strip() for n in self.row_names]
+            names = [n.strip().upper() for n in self.row_names]
             # house_number is VARCHAR(50); leave room for "-<house no.>".
             if any(not n or len(n) > 45 for n in names):
                 raise ValueError("Each row name must be 1-45 characters")

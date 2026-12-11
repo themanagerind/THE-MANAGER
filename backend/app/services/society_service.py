@@ -221,7 +221,7 @@ async def generate_flats_structure(
     towers = [
         SocietyLocation(
             society_id=society_id,
-            name=(wing.name or "").strip() or f"Tower {idx}",
+            name=(wing.name or "").strip() or f"TOWER {idx}",
             location_type=LocationType.WING,
         )
         for idx, wing in enumerate(body.wings, start=1)
@@ -291,7 +291,7 @@ async def generate_bungalow_structure(
         prefixes = list(body.row_names)
     else:
         rows = [
-            SocietyLocation(society_id=society_id, name=f"Row {r}", location_type=LocationType.ROW)
+            SocietyLocation(society_id=society_id, name=f"ROW {r}", location_type=LocationType.ROW)
             for r in range(1, (body.row_count or 0) + 1)
         ]
         new_rows = rows

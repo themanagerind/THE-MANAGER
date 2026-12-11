@@ -137,7 +137,7 @@ def _house_number_prefixes(location_name: str) -> list[str]:
     for their default "Row <n>" / "Tower <n>" names."""
     prefixes = [f"{location_name}-"]
     for pattern, short in ((r"Row (\d+)", "R"), (r"Tower (\d+)", "T")):
-        match = re.fullmatch(pattern, location_name)
+        match = re.fullmatch(pattern, location_name, re.IGNORECASE)
         if match:
             prefixes.append(f"{short}{match.group(1)}-")
     return prefixes
