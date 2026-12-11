@@ -134,6 +134,12 @@ export function PrivacyPolicy() {
             and you can remove your photo any time from your Profile page.
           </p>
           <p className="mt-2">
+            Your society's Admin can let Residents see society-wide financial reports. One of them, the
+            flat/house-wise outstanding report, shows each house with unpaid maintenance, the names of the
+            Residents linked to it and the amount due, to every Resident of that society. The Admin can switch
+            this report (and each of the others) off at any time.
+          </p>
+          <p className="mt-2">
             One exception: if you choose to use the in-app "Shop Now" feature, your name, mobile, email and
             address/flat details are shared with Showcase, the third-party store that feature links to — only
             when you initiate it, and only what's needed to prefill your delivery details there.

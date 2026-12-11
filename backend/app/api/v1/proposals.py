@@ -22,6 +22,12 @@ from app.services import proposal_service
 router = APIRouter(prefix="/proposals", tags=["proposals"])
 
 
+async def _out(db: AsyncSession, proposal) -> ProposalOut:
+    out = ProposalOut.model_validate(proposal)
+    out.scope_location_name = (await proposal_service.location_names(db, [proposal])).get(proposal.scope_location_id)
+    return out
+
+
 @router.post("", response_model=ProposalOut)
 async def create(
     body: ProposalCreateIn,
@@ -29,7 +35,7 @@ async def create(
     current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
 ) -> ProposalOut:
     proposal = await proposal_service.create_proposal(db, current.society_id, current.user_id, body)
-    return ProposalOut.model_validate(proposal)
+    return await _out(db, proposal)
 
 
 @router.get("", response_model=Page[ProposalOut])
@@ -40,8 +46,19 @@ async def list_all(
     ],
     pagination: Annotated[Pagination, Depends(pagination_params)],
 ) -> Page[ProposalOut]:
-    proposals, total = await proposal_service.list_proposals(db, current.society_id, pagination.skip, pagination.limit)
-    return Page(items=[ProposalOut.model_validate(p) for p in proposals], total=total, skip=pagination.skip, limit=pagination.limit)
+    """A Resident only sees proposals they can vote on (whole-society, or
+    for a Wing/Row they live in); Admin and Sub-admin see all."""
+    proposals, total = await proposal_service.list_proposals(
+        db, current.society_id, pagination.skip, pagination.limit,
+        visible_to_resident=current.user_id if current.active_role == Role.RESIDENT else None,
+    )
+    names = await proposal_service.location_names(db, list(proposals))
+    items = []
+    for p in proposals:
+        item = ProposalOut.model_validate(p)
+        item.scope_location_name = names.get(p.scope_location_id)
+        items.append(item)
+    return Page(items=items, total=total, skip=pagination.skip, limit=pagination.limit)
 
 
 @router.get("/{proposal_id}", response_model=ProposalStatusDetailOut)
@@ -53,9 +70,11 @@ async def get_detail(
     ],
 ) -> ProposalStatusDetailOut:
     proposal = await proposal_service.get_proposal(db, current.society_id, proposal_id)
+    if current.active_role == Role.RESIDENT:
+        await proposal_service.ensure_visible_to_resident(db, proposal, current.user_id)
     detail = await proposal_service.compute_status_detail(db, proposal)
     my_vote = await proposal_service.get_my_vote(db, proposal_id, current.user_id)
-    return ProposalStatusDetailOut(proposal=ProposalOut.model_validate(proposal), my_vote=my_vote, **detail)
+    return ProposalStatusDetailOut(proposal=await _out(db, proposal), my_vote=my_vote, **detail)
 
 
 @router.get("/{proposal_id}/history", response_model=list[VoteHistoryEntryOut])
@@ -92,4 +111,4 @@ async def withdraw(
     current: Annotated[CurrentUser, Depends(require_role(Role.ADMIN))],
 ) -> ProposalOut:
     proposal = await proposal_service.withdraw_proposal(db, current.society_id, proposal_id, current.user_id)
-    return ProposalOut.model_validate(proposal)
+    return await _out(db, proposal)

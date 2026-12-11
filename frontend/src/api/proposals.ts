@@ -13,6 +13,17 @@ export interface ProposalOut {
   withdrawn_at: string | null;
   withdrawn_by: string | null;
   created_at: string;
+  /** Name of the Wing/Row a scoped proposal is for (null for whole-society). */
+  scope_location_name?: string | null;
+}
+
+/** "Whole society" / "Row A" / "Wing B" for a proposal's scope. */
+export function proposalScopeLabel(p: ProposalOut): string {
+  if (p.scope_type === "SOCIETY") return "Whole society";
+  const kind = p.scope_type === "ROW" ? "Row" : "Wing";
+  const name = p.scope_location_name;
+  if (!name) return kind;
+  return name.toLowerCase().startsWith(kind.toLowerCase()) ? name : `${kind} ${name}`;
 }
 
 export interface ProposalStatusDetail {

@@ -69,6 +69,13 @@ async def create_proposal(
         ).scalar_one_or_none()
         if location is None:
             raise HTTPException(status.HTTP_404_NOT_FOUND, "Location not found in this society")
+        # A Row proposal must name a Row and a Wing proposal a Wing — a
+        # Bungalow society has only Rows, a Flats society only Wings.
+        if location.location_type.value != body.scope_type.value:
+            raise HTTPException(
+                422,  # literal: the status-name constant differs across Starlette versions
+                f"{location.name} is a {location.location_type.value.title()}, not a {body.scope_type.value.title()}",
+            )
 
     eligible_residents = await _eligible_resident_ids(
         db, society_id, body.scope_type, body.scope_location_id
@@ -107,16 +114,63 @@ async def get_proposal(db: AsyncSession, society_id: uuid.UUID, proposal_id: uui
     return proposal
 
 
-async def list_proposals(db: AsyncSession, society_id: uuid.UUID, skip: int = 0, limit: int = 20) -> tuple[list[Proposal], int]:
-    from sqlalchemy import func
-    total = (await db.execute(select(func.count()).select_from(Proposal).where(Proposal.society_id == society_id))).scalar_one()
+def _resident_location_ids_query(society_id: uuid.UUID, resident_id: uuid.UUID):
+    """Wings/Rows of the houses this Resident is actively linked to."""
+    return (
+        select(Property.location_id)
+        .join(PropertyResident, PropertyResident.property_id == Property.id)
+        .where(
+            PropertyResident.society_id == society_id,
+            PropertyResident.resident_id == resident_id,
+            PropertyResident.is_active.is_(True),
+        )
+    )
+
+
+async def list_proposals(
+    db: AsyncSession, society_id: uuid.UUID, skip: int = 0, limit: int = 20,
+    visible_to_resident: uuid.UUID | None = None,
+) -> tuple[list[Proposal], int]:
+    """All of the society's proposals — or, for a Resident (user-requested),
+    only the ones they can vote on: whole-society ones plus those for a
+    Wing/Row they live in. A Sub-admin can vote on every proposal, so they
+    see them all."""
+    from sqlalchemy import func, or_
+    conditions = [Proposal.society_id == society_id]
+    if visible_to_resident is not None:
+        conditions.append(
+            or_(
+                Proposal.scope_type == ProposalScope.SOCIETY,
+                Proposal.scope_location_id.in_(_resident_location_ids_query(society_id, visible_to_resident)),
+            )
+        )
+    total = (await db.execute(select(func.count()).select_from(Proposal).where(*conditions))).scalar_one()
     rows = (
         await db.execute(
-            select(Proposal).where(Proposal.society_id == society_id)
+            select(Proposal).where(*conditions)
             .order_by(Proposal.created_at.desc()).offset(skip).limit(limit)
         )
     ).scalars().all()
     return rows, total
+
+
+async def ensure_visible_to_resident(db: AsyncSession, proposal: Proposal, resident_id: uuid.UUID) -> None:
+    """404 (same as a missing proposal) for a Wing/Row proposal outside the
+    Resident's own Wings/Rows."""
+    if proposal.scope_type == ProposalScope.SOCIETY:
+        return
+    location_ids = set(
+        (await db.execute(_resident_location_ids_query(proposal.society_id, resident_id))).scalars().all()
+    )
+    if proposal.scope_location_id not in location_ids:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Proposal not found in this society")
+
+
+async def location_names(db: AsyncSession, proposals: list[Proposal]) -> dict[uuid.UUID, str]:
+    ids = {p.scope_location_id for p in proposals if p.scope_location_id is not None}
+    if not ids:
+        return {}
+    return dict((await db.execute(select(SocietyLocation.id, SocietyLocation.name).where(SocietyLocation.id.in_(ids)))).all())
 
 
 async def compute_status_detail(db: AsyncSession, proposal: Proposal) -> dict:

@@ -32,7 +32,12 @@ from app.models.payments import (  # noqa: F401
     WalletRedemptionCode,
     WalletTransaction,
 )
-from app.models.accounts import AccountEntry, AccountEntryEditHistory, AccountHeading  # noqa: F401
+from app.models.accounts import (  # noqa: F401
+    AccountEntry,
+    AccountEntryEditHistory,
+    AccountHeading,
+    ResidentReportSettings,
+)
 from app.models.operations import (  # noqa: F401
     Amenity,
     AmenityBooking,

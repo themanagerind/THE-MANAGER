@@ -1,6 +1,6 @@
 import { apiClient } from "@/api/client";
 import type { BalanceSummary } from "@/api/accountEntries";
-import type { ComplaintStatus } from "@/types/enums";
+import type { ComplaintStatus, LocationType } from "@/types/enums";
 
 /** Admin: society-wide. Sub-admin: their assigned Wing/Row scope only.
  * Resident: their own linked propert(y/ies) only. */
@@ -80,7 +80,88 @@ export interface Page<T> {
   limit: number;
 }
 
+// --- Society-wide reports for Residents (user-requested) ------------------
+// The Admin always sees all of them; a Resident only the ones the Admin
+// has switched on (ResidentReportSettings).
+
+export interface ResidentReportSettings {
+  show_maintenance_summary: boolean;
+  show_outstanding: boolean;
+  show_expenses: boolean;
+  show_income_balance: boolean;
+  show_manager_performance: boolean;
+}
+
+export interface ResidentReportSettingsOut extends ResidentReportSettings {
+  updated_at: string | null;
+}
+
+export interface OutstandingHouseOut {
+  property_id: string;
+  house_number: string;
+  location_name: string | null;
+  location_type: LocationType | null;
+  resident_names: string[];
+  pending_months: number;
+  /** Unpaid dues plus penalty accrued so far on the overdue ones. */
+  pending_amount: number;
+  oldest_billing_month: string;
+}
+
+export interface OutstandingReportOut {
+  houses: OutstandingHouseOut[];
+  houses_count: number;
+  total_pending_amount: number;
+}
+
+export interface SocietyEntryOut {
+  id: string;
+  entry_type: "INCOME" | "EXPENSE";
+  source: string;
+  title: string;
+  description: string | null;
+  amount: number;
+  entry_date: string;
+  has_bill_file: boolean;
+}
+
+export interface MonthEntriesOut {
+  month: string;
+  entries: SocietyEntryOut[];
+  total: number;
+}
+
+export interface IncomeBalanceOut {
+  total_income: number;
+  total_expense: number;
+  balance: number;
+  month: string;
+  month_income: number;
+  month_expense: number;
+  income_entries: SocietyEntryOut[];
+}
+
+export type SocietyPdfReport =
+  | "all" | "maintenance-summary" | "outstanding" | "income-balance" | "expenses" | "manager-performance";
+
 export const reportsApi = {
+  residentVisibility: () => apiClient.get<ResidentReportSettingsOut>("/reports/resident-visibility"),
+  /** Admin only. */
+  updateResidentVisibility: (settings: ResidentReportSettings) =>
+    apiClient.put<ResidentReportSettingsOut>("/reports/resident-visibility", settings),
+  societyMaintenanceSummary: () => apiClient.get<MaintenanceSummaryOut>("/reports/society/maintenance-summary"),
+  societyOutstanding: () => apiClient.get<OutstandingReportOut>("/reports/society/outstanding"),
+  societyExpenses: (month: string) =>
+    apiClient.get<MonthEntriesOut>("/reports/society/expenses", { params: { month } }),
+  societyIncomeBalance: (month: string) =>
+    apiClient.get<IncomeBalanceOut>("/reports/society/income-balance", { params: { month } }),
+  /** Admin only — PDF of one society report, or "all" of them (server-built). */
+  societyReportPdf: (report: SocietyPdfReport, month?: string) =>
+    apiClient.get<Blob>("/reports/society/export.pdf", { params: { report, month }, responseType: "blob" }),
+  /** Fetched as a blob (needs the auth header) and opened in a new tab. */
+  expenseBillFile: (entryId: string) =>
+    apiClient.get<Blob>(`/reports/society/expenses/${entryId}/bill`, { responseType: "blob" }),
+
   maintenanceSummary: () => apiClient.get<MaintenanceSummaryOut>("/reports/maintenance-summary"),
   managerPerformance: () => apiClient.get<ManagerPerformanceOut[]>("/reports/manager-performance"),
   rateableComplaints: () => apiClient.get<ComplaintForRatingOut[]>("/reports/rateable-complaints"),

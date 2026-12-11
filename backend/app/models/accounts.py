@@ -9,6 +9,7 @@ import uuid
 from datetime import date, datetime
 
 from sqlalchemy import (
+    Boolean,
     CheckConstraint,
     Date,
     DateTime,
@@ -177,3 +178,28 @@ class AccountEntryEditHistory(Base, UUIDPKMixin):
     )
     # NOTE: only source='MANUAL' account_entries are ever edited (service-level
     # rule) — a snapshot of pre-edit values is written here before each update.
+
+
+class ResidentReportSettings(Base):
+    """Which society-wide financial reports this society's Residents may see
+    (user-requested: the Admin can hide any of them). One row per society,
+    created on the Admin's first save — a society with no row uses the
+    defaults (every report visible), so the column defaults are the
+    defaults."""
+
+    __tablename__ = "resident_report_settings"
+
+    society_id: Mapped[uuid.UUID] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("societies.id"), primary_key=True
+    )
+    show_maintenance_summary: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    show_outstanding: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    show_expenses: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    show_income_balance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    show_manager_performance: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # Who/when last changed — latest change only, same shape as other
+    # Admin-controlled settings.
+    updated_by: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("users.id"), nullable=True
+    )
+    updated_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
