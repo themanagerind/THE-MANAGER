@@ -75,7 +75,20 @@ export interface WalkInRequestOut {
   status: WalkInRequestStatus;
   created_at: string;
   has_photo: boolean;
+  visitor_mobile?: string | null;
+  /** When a still-waiting request stops ringing and becomes EXPIRED. */
+  expires_at?: string | null;
+  resolved_at?: string | null;
 }
+
+/** How each walk-in outcome reads in the bell, the Resident's list and
+ * the Guard's walk-in history. */
+export const WALK_IN_STATUS_LABEL: Record<WalkInRequestStatus, string> = {
+  PENDING: "Waiting",
+  ALLOWED: "Allowed",
+  DENIED: "Denied",
+  EXPIRED: "No answer",
+};
 
 /** One dropdown option for the Guard's walk-in form — see GuardFlatListOut. */
 export interface GuardFlatOut {
@@ -180,6 +193,11 @@ export const visitorsApi = {
   },
   /** Guard's gate dashboard polls this — no push to the Guard side. */
   pollWalkIn: (requestId: string) => apiClient.get<WalkInRequestOut>(`/visitors/walk-in/${requestId}`),
+  /** Resident: walk-ins waiting at the gate for their flat(s). */
+  pendingWalkIns: () => apiClient.get<WalkInRequestOut[]>("/visitors/walk-in/pending-for-me"),
+  /** Guard: every walk-in at this gate, newest first, with its outcome. */
+  walkInHistory: (skip = 0, limit = 20) =>
+    apiClient.get<Page<WalkInRequestOut>>("/visitors/walk-in/history", { params: { skip, limit } }),
   /** User-requested: source for the walk-in form's house/flat-number
    * dropdown (replaces free-typing a house number), with each flat's
    * visitor rule already computed. */

@@ -274,9 +274,46 @@ async def guard_create_walk_in(
     )
     if request.status == WalkInRequestStatus.PENDING:
         visitor_service.spawn_walk_in_notification_loop(request.id, resident_ids, request.visitor_name, house_number)
+    return _walk_in_out(request, house_number)
+
+
+def _walk_in_out(request, house_number: str) -> WalkInRequestOut:
     return WalkInRequestOut(
         id=request.id, property_house_number=house_number, visitor_name=request.visitor_name,
-        status=request.status, created_at=request.created_at, has_photo=photo_key is not None,
+        visitor_mobile=request.visitor_mobile, status=request.status, created_at=request.created_at,
+        has_photo=request.photo_key is not None, expires_at=visitor_service.walk_in_expires_at(request),
+        resolved_at=request.resolved_at,
+    )
+
+
+# Both declared before GET /walk-in/{request_id} so the literal paths win.
+@router.get("/walk-in/pending-for-me", response_model=list[WalkInRequestOut])
+async def resident_pending_walk_ins(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+) -> list[WalkInRequestOut]:
+    """Walk-ins waiting at the gate for this Resident's flat(s) — shown on
+    the Visitors page with Allow/Deny, so a missed push/bell still gets an
+    answer."""
+    rows = await visitor_service.list_pending_walk_ins_for_resident(db, current.society_id, current.user_id)
+    return [_walk_in_out(r, house_number) for r, house_number in rows]
+
+
+@router.get("/walk-in/history", response_model=Page[WalkInRequestOut])
+async def guard_walk_in_history(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
+    pagination: Annotated[Pagination, Depends(pagination_params)],
+) -> Page[WalkInRequestOut]:
+    """Every walk-in at this gate, newest first, with its outcome
+    (waiting / allowed / denied / no answer). Section 21: visitor details
+    and flat number only — no resident data."""
+    rows, total = await visitor_service.list_walk_ins_for_guard(
+        db, current.society_id, pagination.skip, pagination.limit
+    )
+    return Page(
+        items=[_walk_in_out(r, house_number) for r, house_number in rows],
+        total=total, skip=pagination.skip, limit=pagination.limit,
     )
 
 
@@ -290,10 +327,7 @@ async def guard_poll_walk_in(
     they already have the tab open) to find out if/when a Resident
     Allowed or Denied the walk-in."""
     request, house_number = await visitor_service.get_walk_in_request(db, current.society_id, request_id)
-    return WalkInRequestOut(
-        id=request.id, property_house_number=house_number, visitor_name=request.visitor_name,
-        status=request.status, created_at=request.created_at, has_photo=request.photo_key is not None,
-    )
+    return _walk_in_out(request, house_number)
 
 
 @router.get("/walk-in/{request_id}/photo")

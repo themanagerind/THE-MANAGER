@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 196 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 198 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -307,6 +307,8 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | GET | `/api/v1/visitors/guard-view` | Guard View |
 | GET | `/api/v1/visitors/mine` | My Visitors |
 | POST | `/api/v1/visitors/walk-in` | Guard Create Walk In |
+| GET | `/api/v1/visitors/walk-in/history` | Guard Walk In History |
+| GET | `/api/v1/visitors/walk-in/pending-for-me` | Resident Pending Walk Ins |
 | GET | `/api/v1/visitors/walk-in/{request_id}` | Guard Poll Walk In |
 | GET | `/api/v1/visitors/walk-in/{request_id}/photo` | Get Walk In Photo |
 | POST | `/api/v1/visitors/walk-in/{request_id}/respond` | Resident Respond To Walk In |

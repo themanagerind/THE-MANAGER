@@ -88,6 +88,11 @@ class ResidentNotification(Base, UUIDPKMixin):
     related_due_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("maintenance_dues.id"), nullable=True
     )
+    # Set only on VISITOR_WALK_IN_REQUEST notifications — lets the bell show
+    # Allow/Deny for the exact request (migration 0042).
+    walk_in_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("visitor_walk_in_requests.id"), nullable=True, index=True
+    )
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False

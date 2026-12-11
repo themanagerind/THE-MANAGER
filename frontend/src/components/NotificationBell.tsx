@@ -1,15 +1,27 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { notificationsApi, type ResidentNotificationOut } from "@/api/notifications";
+import { notificationsApi, type ResidentNotificationOut, type ResidentNotificationType } from "@/api/notifications";
+import { WalkInDecision } from "@/components/WalkInDecision";
+import { WALK_IN_STATUS_LABEL } from "@/api/visitors";
+
+/** Where tapping a notification takes the Resident. */
+const TARGET_BY_TYPE: Partial<Record<ResidentNotificationType, string>> = {
+  MAINTENANCE_OVERDUE: "/resident/dues",
+  VISITOR_ENTERED: "/resident/visitors",
+  VISITOR_WALK_IN_REQUEST: "/resident/visitors",
+  COMPLAINT_ASSIGNED: "/resident/complaints",
+  COMPLAINT_STATUS_CHANGED: "/resident/complaints",
+  AMENITY_BOOKING_DECIDED: "/resident/amenities",
+};
 
 /**
  * Resident-only bell icon — Phase 1 in-app notifications (user-
- * requested). No push, no polling: fetched once when the panel opens
- * (plus the unread badge on mount), matching this app's existing
- * fetch-on-navigate pattern rather than adding continuous polling
- * anywhere (see queryClient's 30s staleTime — no page in this app uses
- * refetchInterval).
+ * requested). Fetched when the panel opens (plus the unread badge on
+ * mount). A walk-in "Visitor at the gate" notification shows Allow/Deny
+ * right here while it's still waiting (user-requested: the bell used to
+ * say "Open to Allow or Deny" with nothing to press), and the open panel
+ * refreshes every 15s so its status stays current.
  */
 export function NotificationBell() {
   const [open, setOpen] = useState(false);
@@ -25,6 +37,7 @@ export function NotificationBell() {
     queryKey: ["notifications", "mine"],
     queryFn: () => notificationsApi.mine().then((r) => r.data),
     enabled: open,
+    refetchInterval: open ? 15_000 : false,
   });
 
   const markRead = useMutation({
@@ -44,7 +57,7 @@ export function NotificationBell() {
   function handleClickNotification(n: ResidentNotificationOut) {
     if (!n.is_read) markRead.mutate(n.id);
     setOpen(false);
-    navigate("/resident/dues");
+    navigate(TARGET_BY_TYPE[n.type] ?? "/resident");
   }
 
   const count = countQuery.data ?? 0;
@@ -89,19 +102,41 @@ export function NotificationBell() {
               {listQuery.data && listQuery.data.items.length === 0 && (
                 <p className="px-3 py-3 text-xs text-navy-muted">No notifications yet.</p>
               )}
-              {listQuery.data?.items.map((n) => (
-                <button
-                  key={n.id}
-                  type="button"
-                  onClick={() => handleClickNotification(n)}
-                  className={`w-full text-left px-3 py-2 text-sm border-b border-line last:border-b-0 hover:bg-paper ${
-                    n.is_read ? "text-navy-muted" : "text-ink font-medium"
-                  }`}
-                >
-                  <p>{n.title}</p>
-                  <p className="text-xs font-normal text-navy-muted mt-0.5">{n.message}</p>
-                </button>
-              ))}
+              {listQuery.data?.items.map((n) =>
+                n.walk_in_request_id ? (
+                  <div
+                    key={n.id}
+                    className={`px-3 py-2 text-sm border-b border-line last:border-b-0 space-y-1.5 ${
+                      n.walk_in_status === "PENDING" ? "bg-warning/10" : ""
+                    } ${n.is_read ? "text-navy-muted" : "text-ink font-medium"}`}
+                  >
+                    <p>{n.title}</p>
+                    <p className="text-xs font-normal text-navy-muted">{n.message}</p>
+                    {n.walk_in_status === "PENDING" ? (
+                      <WalkInDecision
+                        requestId={n.walk_in_request_id}
+                        onDone={() => { if (!n.is_read) markRead.mutate(n.id); }}
+                      />
+                    ) : (
+                      n.walk_in_status && (
+                        <p className="text-xs font-medium text-navy">{WALK_IN_STATUS_LABEL[n.walk_in_status]}</p>
+                      )
+                    )}
+                  </div>
+                ) : (
+                  <button
+                    key={n.id}
+                    type="button"
+                    onClick={() => handleClickNotification(n)}
+                    className={`w-full text-left px-3 py-2 text-sm border-b border-line last:border-b-0 hover:bg-paper ${
+                      n.is_read ? "text-navy-muted" : "text-ink font-medium"
+                    }`}
+                  >
+                    <p>{n.title}</p>
+                    <p className="text-xs font-normal text-navy-muted mt-0.5">{n.message}</p>
+                  </button>
+                ),
+              )}
             </div>
           </div>
         </>

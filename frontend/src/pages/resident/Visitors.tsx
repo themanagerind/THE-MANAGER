@@ -9,6 +9,48 @@ import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
 import { Input } from "@/components/Input";
 import { PropertySelector } from "@/components/PropertySelector";
+import { AuthenticatedImage } from "@/components/AuthenticatedImage";
+import { WalkInDecision } from "@/components/WalkInDecision";
+
+/** Walk-in visitors waiting at the gate for this Resident's flat(s), with
+ * Allow/Deny — user-requested backup for a missed push or bell, so a
+ * visitor is never left waiting with no way to answer. Hidden when empty;
+ * refreshes every 10s so a new visitor shows up without a reload. */
+function WaitingAtGate() {
+  const pendingQuery = useQuery({
+    queryKey: ["walk-ins", "pending"],
+    queryFn: () => visitorsApi.pendingWalkIns().then((r) => r.data),
+    refetchInterval: 10_000,
+  });
+  const items = pendingQuery.data ?? [];
+  if (items.length === 0) return null;
+
+  return (
+    <section className="space-y-2 rounded border-2 border-warning bg-warning/10 p-3">
+      <h2 className="text-sm font-semibold text-navy">Waiting at the gate</h2>
+      {items.map((w) => (
+        <div key={w.id} className="flex items-center gap-3 rounded bg-white border border-line p-3">
+          {w.has_photo && (
+            <AuthenticatedImage
+              src={visitorsApi.walkInPhotoUrl(w.id)}
+              alt={w.visitor_name}
+              className="w-14 h-14 rounded object-cover shrink-0 border border-line"
+              fallback={<span />}
+            />
+          )}
+          <div className="min-w-0 flex-1">
+            <p className="font-medium text-ink">{w.visitor_name}</p>
+            <p className="text-xs text-navy-muted">
+              Flat {w.property_house_number} · {new Date(w.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+              {w.visitor_mobile ? ` · ${w.visitor_mobile}` : ""}
+            </p>
+          </div>
+          <WalkInDecision requestId={w.id} />
+        </div>
+      ))}
+    </section>
+  );
+}
 
 export function ResidentVisitors() {
   const { activePropertyId, setActivePropertyId, options, hasMultipleProperties } = useActiveProperty();
@@ -31,6 +73,8 @@ export function ResidentVisitors() {
         <h1 className="text-xl font-semibold text-navy">Visitors</h1>
         <Button onClick={() => setShowCreate(true)}>Pre-approve visitor</Button>
       </div>
+
+      <WaitingAtGate />
 
       {visitorsQuery.isLoading && <Loader />}
       {visitorsQuery.isError && <ErrorState message="Couldn't load visitors." onRetry={() => visitorsQuery.refetch()} />}

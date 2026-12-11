@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import re
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -273,7 +273,38 @@ async def list_visitors_for_guard(db: AsyncSession, society_id: uuid.UUID) -> li
 # one of them responds or _WALK_IN_MAX_ATTEMPTS is reached (then EXPIRED).
 
 _WALK_IN_RESEND_INTERVAL_SECONDS = 15
-_WALK_IN_MAX_ATTEMPTS = 6  # ~75s of resends — "ring until acknowledged" window
+# User-requested: 75s was too short to reach the phone — ring for 3 minutes
+# (13 pushes, 12 gaps of 15s) before the request EXPIRES.
+_WALK_IN_MAX_ATTEMPTS = 13
+_WALK_IN_TIMEOUT_SECONDS = 180
+# The background loop normally expires a request itself; this grace period
+# is how long past the deadline a read waits before expiring it lazily
+# (covers a server restart that killed the loop, so nothing stays
+# "waiting" forever).
+_WALK_IN_EXPIRY_GRACE_SECONDS = 10
+
+
+def walk_in_expires_at(request: VisitorWalkInRequest) -> datetime:
+    return request.created_at + timedelta(seconds=_WALK_IN_TIMEOUT_SECONDS)
+
+
+def _expire_if_stale(request: VisitorWalkInRequest, now: datetime | None = None) -> bool:
+    """Marks a PENDING request EXPIRED once it is clearly past its deadline.
+    Returns True when it changed (caller commits)."""
+    if request.status != WalkInRequestStatus.PENDING:
+        return False
+    now = now or datetime.now(timezone.utc)
+    if now <= walk_in_expires_at(request) + timedelta(seconds=_WALK_IN_EXPIRY_GRACE_SECONDS):
+        return False
+    request.status = WalkInRequestStatus.EXPIRED
+    return True
+
+
+async def _expire_stale_requests(db: AsyncSession, requests: list[VisitorWalkInRequest]) -> None:
+    now = datetime.now(timezone.utc)
+    expired = [r for r in requests if _expire_if_stale(r, now)]  # checks every request, no short-circuit
+    if expired:
+        await db.commit()
 
 # Audit finding (review of functions whose effect should reach more than
 # one place): CLAUDE.md names rate limiting on sensitive actions, and a
@@ -465,8 +496,8 @@ async def create_walk_in_request(
                     society_id=society_id, resident_id=resident_id,
                     type=NotificationType.VISITOR_WALK_IN_REQUEST,
                     title="Visitor at the gate",
-                    message=f"{visitor_name} is asking to see you. Open to Allow or Deny.",
-                    related_due_id=None, created_at=datetime.now(timezone.utc),
+                    message=f"{visitor_name} is asking to see you (Flat {prop.house_number}). Allow or Deny?",
+                    related_due_id=None, walk_in_request_id=request.id, created_at=datetime.now(timezone.utc),
                 )
             )
     else:
@@ -492,7 +523,77 @@ async def get_walk_in_request(
     ).one_or_none()
     if row is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Walk-in request not found")
+    await _expire_stale_requests(db, [row[0]])
     return row
+
+
+async def list_pending_walk_ins_for_resident(
+    db: AsyncSession, society_id: uuid.UUID, resident_id: uuid.UUID
+) -> list[tuple[VisitorWalkInRequest, str]]:
+    """Walk-ins still waiting for an answer on any flat this Resident is
+    actively linked to — the Visitors page's "Waiting at the gate" list,
+    so a missed push/bell never leaves a visitor stuck at the gate."""
+    rows = (
+        await db.execute(
+            select(VisitorWalkInRequest, Property.house_number)
+            .join(Property, Property.id == VisitorWalkInRequest.property_id)
+            .join(PropertyResident, PropertyResident.property_id == VisitorWalkInRequest.property_id)
+            .where(
+                VisitorWalkInRequest.society_id == society_id,
+                VisitorWalkInRequest.status == WalkInRequestStatus.PENDING,
+                PropertyResident.resident_id == resident_id,
+                PropertyResident.is_active.is_(True),
+            )
+            .order_by(VisitorWalkInRequest.created_at.desc())
+        )
+    ).all()
+    await _expire_stale_requests(db, [r for r, _ in rows])
+    return [(r, house_number) for r, house_number in rows if r.status == WalkInRequestStatus.PENDING]
+
+
+async def list_walk_ins_for_guard(
+    db: AsyncSession, society_id: uuid.UUID, skip: int = 0, limit: int = 20
+) -> tuple[list[tuple[VisitorWalkInRequest, str]], int]:
+    """Every walk-in at this society's gate, newest first, whatever its
+    outcome (waiting / allowed / denied / no answer) — the Guard's walk-in
+    history. Only allowed walk-ins become Visitors, so the regular visitor
+    list alone never showed denied or unanswered ones."""
+    total = (
+        await db.execute(
+            select(func.count()).select_from(VisitorWalkInRequest).where(
+                VisitorWalkInRequest.society_id == society_id
+            )
+        )
+    ).scalar_one()
+    rows = (
+        await db.execute(
+            select(VisitorWalkInRequest, Property.house_number)
+            .join(Property, Property.id == VisitorWalkInRequest.property_id)
+            .where(VisitorWalkInRequest.society_id == society_id)
+            .order_by(VisitorWalkInRequest.created_at.desc())
+            .offset(skip)
+            .limit(limit)
+        )
+    ).all()
+    await _expire_stale_requests(db, [r for r, _ in rows])
+    return [(r, house_number) for r, house_number in rows], total
+
+
+async def walk_in_statuses(
+    db: AsyncSession, request_ids: list[uuid.UUID]
+) -> dict[uuid.UUID, WalkInRequestStatus]:
+    """Current status of each walk-in request (expiring stale ones) — for
+    the bell, so a walk-in notification shows Allow/Deny only while the
+    request is still waiting."""
+    if not request_ids:
+        return {}
+    requests = list(
+        (
+            await db.execute(select(VisitorWalkInRequest).where(VisitorWalkInRequest.id.in_(request_ids)))
+        ).scalars().all()
+    )
+    await _expire_stale_requests(db, requests)
+    return {r.id: r.status for r in requests}
 
 
 async def respond_to_walk_in_request(
@@ -505,6 +606,8 @@ async def respond_to_walk_in_request(
     request = await db.get(VisitorWalkInRequest, request_id)
     if request is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Walk-in request not found")
+    if _expire_if_stale(request):
+        await db.commit()
     if request.status != WalkInRequestStatus.PENDING:
         raise HTTPException(
             status.HTTP_409_CONFLICT, f"This request has already been {request.status.value.lower()}"

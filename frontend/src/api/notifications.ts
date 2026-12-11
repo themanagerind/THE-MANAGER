@@ -1,12 +1,13 @@
 import { apiClient } from "@/api/client";
+import type { WalkInRequestStatus } from "@/types/enums";
 
 /** Phase 1 in-app notifications (user-requested) — a targeted, per-
  * Resident feed, distinct from the broadcast-only /notices. Started as
  * MAINTENANCE_OVERDUE-only (a daily cron script), since extended to
  * every significant decision/assignment flow backend-side (audit
  * finding — notifications only ever existed for the visitor module).
- * NotificationBell never switches on `type`, just renders title/
- * message, so this union is for accuracy, not behavior. */
+ * NotificationBell uses `type` to pick where a tap goes, and shows
+ * Allow/Deny on a VISITOR_WALK_IN_REQUEST while it's still waiting. */
 export type ResidentNotificationType =
   | "MAINTENANCE_OVERDUE"
   | "VISITOR_ENTERED"
@@ -24,6 +25,9 @@ export interface ResidentNotificationOut {
   related_due_id: string | null;
   is_read: boolean;
   created_at: string;
+  /** VISITOR_WALK_IN_REQUEST only: the request and its live status. */
+  walk_in_request_id?: string | null;
+  walk_in_status?: WalkInRequestStatus | null;
 }
 
 export interface Page<T> {

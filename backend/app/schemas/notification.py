@@ -7,7 +7,7 @@ from datetime import datetime
 
 from pydantic import BaseModel
 
-from app.models.enums import NotificationType, SubscriptionPlatform
+from app.models.enums import NotificationType, SubscriptionPlatform, WalkInRequestStatus
 
 
 class ResidentNotificationOut(BaseModel):
@@ -18,6 +18,10 @@ class ResidentNotificationOut(BaseModel):
     related_due_id: uuid.UUID | None
     is_read: bool
     created_at: datetime
+    # Walk-in "Visitor at the gate" notifications only: which request, and
+    # its live status — the bell shows Allow/Deny while it's PENDING.
+    walk_in_request_id: uuid.UUID | None = None
+    walk_in_status: WalkInRequestStatus | None = None
 
     model_config = {"from_attributes": True}
 
