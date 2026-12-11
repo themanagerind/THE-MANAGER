@@ -31,6 +31,7 @@ from app.api.v1.residents import router as residents_router
 from app.api.v1.societies import router as societies_router
 from app.api.v1.staff import router as staff_router
 from app.api.v1.subadmins import router as subadmins_router
+from app.api.v1.team import router as team_router
 from app.api.v1.uploads import router as uploads_router
 from app.api.v1.users import router as users_router
 from app.api.v1.visitors import router as visitors_router
@@ -112,6 +113,7 @@ app.include_router(reports_router, prefix="/api/v1")
 app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(wallet_redemptions_router, prefix="/api/v1")
 app.include_router(showcase_prefill_router, prefix="/api/v1")
+app.include_router(team_router, prefix="/api/v1")
 
 # Audit fix: uploaded payment-proof files used to be served by a public
 # StaticFiles mount here with no authentication at all. Files are now only
