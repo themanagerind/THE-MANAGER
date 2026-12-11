@@ -25,7 +25,8 @@ from app.schemas.property import (
     SocietyLocationUpdateIn,
 )
 from app.schemas.society import SocietyCreateIn, SocietySignupIn, SocietyUpdateIn
-from app.services import property_service
+from app.schemas.resident import SocietyResidentOut
+from app.services import property_service, resident_service
 
 _CODE_SUFFIX_LENGTH = 5
 _CODE_GENERATION_MAX_ATTEMPTS = 10
@@ -102,6 +103,12 @@ async def _get_society_or_404(db: AsyncSession, society_id: uuid.UUID) -> Societ
     if society is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Society not found")
     return society
+
+
+async def list_society_residents(db: AsyncSession, society_id: uuid.UUID) -> list[SocietyResidentOut]:
+    """Super Admin's resident directory for one society (404 if unknown)."""
+    await _get_society_or_404(db, society_id)
+    return await resident_service.list_society_residents_with_houses(db, society_id)
 
 
 async def get_society(db: AsyncSession, society_id: uuid.UUID) -> Society:

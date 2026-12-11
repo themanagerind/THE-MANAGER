@@ -152,6 +152,12 @@ export function PlatformSocieties() {
                     >
                       Mapping
                     </Link>
+                    <Link
+                      to={`/platform/societies/${s.id}/residents`}
+                      className="px-4 py-2 rounded text-sm font-medium bg-white text-navy border border-line hover:border-navy"
+                    >
+                      Residents
+                    </Link>
                     <Button variant="secondary" onClick={() => setEditing(s)}>Edit</Button>
                     {s.status === "ACTIVE" && (
                       <Button

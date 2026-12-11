@@ -45,6 +45,26 @@ class ResidentOut(BaseModel):
     model_config = {"from_attributes": True}
 
 
+class ResidentHouseOut(BaseModel):
+    property_id: uuid.UUID
+    house_number: str
+    location_id: uuid.UUID
+    location_name: str
+    relationship_type: RelationshipType
+
+
+class SocietyResidentOut(BaseModel):
+    """Super Admin's society-wise resident directory — every resident with
+    their actively linked flats/houses."""
+
+    id: uuid.UUID
+    full_name: str
+    mobile: str
+    email: str | None
+    status: UserStatus
+    houses: list[ResidentHouseOut]
+
+
 class ResidentApprovalIn(BaseModel):
     approve: bool
     rejection_reason: str | None = None

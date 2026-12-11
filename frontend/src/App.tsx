@@ -10,6 +10,7 @@ import { PlaceholderPage } from "@/pages/PlaceholderPage";
 import { PlatformSocieties } from "@/pages/platform/Societies";
 import { PlatformReports } from "@/pages/platform/Reports";
 import { SuspendedSocieties } from "@/pages/platform/SuspendedSocieties";
+import { SocietyResidents } from "@/pages/platform/SocietyResidents";
 import { ChangeAdmin } from "@/pages/platform/ChangeAdmin";
 import { SocietyMapping } from "@/pages/platform/SocietyMapping";
 import { ResidentDashboard } from "@/pages/resident/Dashboard";
@@ -83,6 +84,7 @@ export function App() {
           <Route element={<ProtectedRoute allow={["PLATFORM_OWNER"]} />}>
             <Route path="/platform/societies" element={<PlatformSocieties />} />
             <Route path="/platform/societies/:societyId/mapping" element={<SocietyMapping />} />
+            <Route path="/platform/societies/:societyId/residents" element={<SocietyResidents />} />
             <Route path="/platform/reports" element={<PlatformReports />} />
             <Route path="/platform/suspended-societies" element={<SuspendedSocieties />} />
             <Route path="/platform/change-admin" element={<ChangeAdmin />} />
