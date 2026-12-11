@@ -513,11 +513,13 @@ function OwnerContactRow({ link, residentId }: { link: PropertyResidentLink; res
 
 /**
  * User-requested: a Resident opting in, on their own Profile page, to
- * "only let in visitors I've pre-approved" for this flat. Doesn't
- * change the Guard's existing walk-in flow — every active Resident
- * still gets the same Allow/Deny push either way; this only shows the
- * Guard a warning at flat-lookup time so they confirm carefully before
- * proceeding with a non-pre-approved visitor.
+ * "only let in visitors I've pre-approved" for this flat (by name, as
+ * many as they like, from the Visitors page). With this on, a walk-in
+ * the Guard logs still waits on this flat's Allow/Deny push, same as
+ * before. With this off (the default — "allow all"), a walk-in is now
+ * let in by the Guard immediately with no approval round trip at all.
+ * If a flat has more than one active Resident, the stricter setting
+ * wins for the whole flat.
  */
 function VisitorPreferenceRow({ link, residentId }: { link: PropertyResidentLink; residentId: string }) {
   const queryClient = useQueryClient();
@@ -533,8 +535,8 @@ function VisitorPreferenceRow({ link, residentId }: { link: PropertyResidentLink
       <div className="flex items-center justify-between text-xs text-navy-muted">
         <span>
           {link.requires_pre_approved_visitors_only
-            ? "Only visitors I've pre-approved are let in"
-            : "Any walk-in visitor can be let in (after you confirm)"}
+            ? "Only visitors I've pre-approved are let in — anyone else needs my Allow"
+            : "Any walk-in visitor is let in automatically — no approval needed"}
         </span>
         <button
           className="underline shrink-0 ml-2 disabled:opacity-50"

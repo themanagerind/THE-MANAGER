@@ -71,7 +71,9 @@ class WalkInRequestOut(BaseModel):
 class FlatLookupOut(BaseModel):
     """Guard-side live check while typing a flat number during walk-in
     entry (Section 21 data boundary: no resident name/mobile/other PII,
-    just a yes/no warning) — see visitor_service.lookup_flat_for_guard."""
+    just a yes/no flag). This is the real rule POST /walk-in enforces,
+    not just a cosmetic warning — see visitor_service.lookup_flat_for_guard
+    and create_walk_in_request."""
 
     property_id: uuid.UUID
     house_number: str

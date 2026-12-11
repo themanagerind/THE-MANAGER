@@ -30,7 +30,14 @@ async def _seed_guard(db_session: AsyncSession, society_id, mobile: str) -> User
     return guard
 
 
-async def _seed_resident_with_visitor(db_session: AsyncSession, society_id):
+async def _seed_resident_with_visitor(
+    db_session: AsyncSession, society_id, requires_pre_approved_visitors_only: bool = False,
+):
+    """requires_pre_approved_visitors_only defaults to False — the real
+    model default ("allow all visitors") — but most of this file's
+    walk-in tests are about the explicit Allow/Deny mechanics, which only
+    engage when a flat's Resident has opted into pre-approved-only; those
+    call sites pass True explicitly."""
     loc = SocietyLocation(society_id=society_id, name="Wing V", location_type=LocationType.WING)
     db_session.add(loc)
     await db_session.flush()
@@ -49,6 +56,7 @@ async def _seed_resident_with_visitor(db_session: AsyncSession, society_id):
         PropertyResident(
             society_id=society_id, property_id=prop.id, resident_id=resident.id,
             relationship_type=RelationshipType.OWNER, is_active=True, created_at=datetime.now(timezone.utc),
+            requires_pre_approved_visitors_only=requires_pre_approved_visitors_only,
         )
     )
     await db_session.commit()
@@ -351,7 +359,7 @@ async def test_guard_create_walk_in_request_notifies_the_resident(
     monkeypatch.setattr(visitor_service, "_WALK_IN_RESEND_INTERVAL_SECONDS", 0)
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000020")
     guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
 
@@ -430,7 +438,7 @@ async def test_resident_allowing_walk_in_request_creates_an_entered_visitor(
     from app.services import visitor_service
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000022")
 
     request, house_number, resident_ids = await visitor_service.create_walk_in_request(
@@ -467,7 +475,7 @@ async def test_resident_denying_walk_in_request_creates_no_visitor(
     from app.services import visitor_service
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000023")
 
     request, _, _ = await visitor_service.create_walk_in_request(
@@ -492,7 +500,7 @@ async def test_walk_in_request_cannot_be_resolved_twice(
     from app.services import visitor_service
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000024")
 
     request, _, _ = await visitor_service.create_walk_in_request(
@@ -516,7 +524,7 @@ async def test_unrelated_resident_cannot_respond_to_walk_in_request(
     from app.services import visitor_service
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000025")
 
     other_loc = SocietyLocation(society_id=society_id, name="Wing Other", location_type=LocationType.WING)
@@ -556,7 +564,7 @@ async def test_respond_via_token_accepts_valid_token_and_rejects_wrong_one(
     from app.services import visitor_service
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000027")
 
     request, _, _ = await visitor_service.create_walk_in_request(
@@ -587,7 +595,7 @@ async def test_walk_in_resend_loop_expires_when_nobody_responds(
     monkeypatch.setattr(visitor_service, "_WALK_IN_RESEND_INTERVAL_SECONDS", 0)
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000028")
 
     request, house_number, resident_ids = await visitor_service.create_walk_in_request(
@@ -597,6 +605,117 @@ async def test_walk_in_resend_loop_expires_when_nobody_responds(
 
     await db_session.refresh(request)
     assert request.status == "EXPIRED"
+
+
+async def test_walk_in_is_auto_allowed_when_flat_does_not_require_pre_approval(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: a flat whose Resident(s) haven't opted into
+    "only pre-approved visitors" (the default) no longer waits on an
+    Allow/Deny push at all — the walk-in is let in immediately, same
+    outcome as if the Resident had approved it themselves."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000040")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        data={"house_number": prop.house_number, "visitor_name": "Amazon Delivery"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 200
+    body = resp.json()
+    assert body["status"] == "ALLOWED"
+    request_id = body["id"]
+
+    from app.services import visitor_service
+    row, _house_number = await visitor_service.get_walk_in_request(db_session, society_id, request_id)
+    assert row.resolved_by_resident_id is None  # nobody actually responded
+    assert row.resulting_visitor_id is not None
+
+    visitor = (await db_session.execute(select(Visitor).where(Visitor.id == row.resulting_visitor_id))).scalar_one()
+    assert visitor.status == "ENTERED"
+    assert visitor.visitor_name == "Amazon Delivery"
+    assert visitor.resident_id == resident.id
+
+    log = (await db_session.execute(select(VisitorLog).where(VisitorLog.visitor_id == visitor.id))).scalar_one()
+    assert log.guard_id == guard.id
+
+    # Still gets an FYI notification even though no action was needed.
+    notifications = (
+        await db_session.execute(
+            select(ResidentNotification).where(
+                ResidentNotification.resident_id == resident.id,
+                ResidentNotification.type == "VISITOR_ENTERED",
+            )
+        )
+    ).scalars().all()
+    assert len(notifications) == 1
+    assert "Amazon Delivery" in notifications[0].message
+
+
+async def test_walk_in_auto_allow_does_not_spawn_notification_loop(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """Regression guard: an auto-allowed walk-in must not get the
+    repeated Allow/Deny push resend treatment — there's no pending
+    decision left to chase."""
+    from app.services import visitor_service
+
+    spawned = []
+    monkeypatch.setattr(
+        visitor_service, "spawn_walk_in_notification_loop",
+        lambda *args, **kwargs: spawned.append(args),
+    )
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, _resident = await _seed_resident_with_visitor(db_session, society_id)
+    guard = await _seed_guard(db_session, society_id, "9300000041")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        data={"house_number": prop.house_number, "visitor_name": "Courier"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 200
+    assert spawned == []
+
+
+async def test_walk_in_requires_approval_when_any_active_resident_opts_in(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Strictest wins — if even one active Resident on the flat has
+    turned on "only pre-approved visitors", the whole flat still waits
+    on the Allow/Deny push, even though another co-resident is fine with
+    anyone."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, _resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=False)
+    strict_resident = User(
+        society_id=society_id, full_name="Strict Co-Resident", mobile="9300000042", status=UserStatus.ACTIVE,
+    )
+    db_session.add(strict_resident)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=strict_resident.id, role=Role.RESIDENT, assigned_at=datetime.now(timezone.utc)))
+    db_session.add(
+        PropertyResident(
+            society_id=society_id, property_id=prop.id, resident_id=strict_resident.id,
+            relationship_type=RelationshipType.TENANT, is_active=True, created_at=datetime.now(timezone.utc),
+            requires_pre_approved_visitors_only=True,
+        )
+    )
+    await db_session.commit()
+    guard = await _seed_guard(db_session, society_id, "9300000043")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+
+    resp = await client.post(
+        "/api/v1/visitors/walk-in",
+        data={"house_number": prop.house_number, "visitor_name": "Stranger"},
+        headers=guard_headers,
+    )
+    assert resp.status_code == 200
+    assert resp.json()["status"] == "PENDING"
 
 
 _FAKE_JPEG = b"\xff\xd8\xff\xe0" + b"0" * 100
@@ -708,7 +827,7 @@ async def test_walk_in_photo_is_served_and_carried_to_resulting_visitor_log(
     from app.services import visitor_service
 
     society_id = two_societies_with_admins["a"]["society_id"]
-    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id, requires_pre_approved_visitors_only=True)
     guard = await _seed_guard(db_session, society_id, "9300000033")
     guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
 

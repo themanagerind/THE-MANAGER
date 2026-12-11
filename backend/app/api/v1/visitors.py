@@ -9,7 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.db import get_db
 from app.core.security import CurrentUser, require_role
-from app.models.enums import Role, VisitorStatus
+from app.models.enums import Role, VisitorStatus, WalkInRequestStatus
 from app.models.identity import PropertyResident
 from app.schemas.pagination import Page, Pagination, pagination_params
 from app.schemas.visitor import (
@@ -214,11 +214,13 @@ async def guard_flat_lookup(
     current: Annotated[CurrentUser, Depends(require_role(Role.SECURITY_GUARD))],
 ) -> FlatLookupOut:
     """User-requested: live check while the Guard types a flat number for
-    a walk-in visitor — surfaces only a yes/no warning (Section 21 data
-    boundary: no resident name/mobile/other PII) when that flat's
-    Resident has opted into "only pre-approved visitors". Doesn't block
-    anything — the Guard still proceeds to /walk-in as normal either way,
-    which still waits on the same Allow/Deny push it always has."""
+    a walk-in visitor — surfaces only a yes/no flag (Section 21 data
+    boundary: no resident name/mobile/other PII) for whether that flat's
+    Resident(s) have opted into "only pre-approved visitors". This is
+    now the actual rule /walk-in enforces, not just a cosmetic warning:
+    True means the Guard's submission will wait on the Resident's
+    Allow/Deny push as before; False means it lets the visitor in
+    immediately with no further wait."""
     prop, warning = await visitor_service.lookup_flat_for_guard(db, current.society_id, house_number)
     return FlatLookupOut(property_id=prop.id, house_number=prop.house_number, requires_pre_approval_warning=warning)
 
@@ -234,16 +236,21 @@ async def guard_create_walk_in(
     longitude: Annotated[float | None, Form()] = None,
 ) -> WalkInRequestOut:
     """User-requested "bell": Guard has a walk-in visitor with no prior
-    pre-approval — every active Resident on that flat gets a repeated
-    Allow/Deny push until one responds (visitor_service.spawn_walk_in_
-    notification_loop) or it expires. The Guard's live in-app camera
-    photo + GPS fix (both optional) are captured here, since the Guard
-    already has the visitor in front of them while filling this form."""
+    pre-approval. If the flat's Resident(s) require pre-approved visitors
+    only, every active Resident on that flat gets a repeated Allow/Deny
+    push until one responds (visitor_service.spawn_walk_in_notification_
+    loop) or it expires — unchanged. Otherwise (the flat allows all
+    visitors — the default) create_walk_in_request has already let the
+    visitor in immediately, so there's nothing left to wait on. The
+    Guard's live in-app camera photo + GPS fix (both optional) are
+    captured here, since the Guard already has the visitor in front of
+    them while filling this form."""
     photo_key = await upload_service.save_visitor_photo(photo, current.user_id) if photo is not None else None
     request, house_number, resident_ids = await visitor_service.create_walk_in_request(
         db, current.society_id, current.user_id, house_number, visitor_name, photo_key, latitude, longitude
     )
-    visitor_service.spawn_walk_in_notification_loop(request.id, resident_ids, request.visitor_name, house_number)
+    if request.status == WalkInRequestStatus.PENDING:
+        visitor_service.spawn_walk_in_notification_loop(request.id, resident_ids, request.visitor_name, house_number)
     return WalkInRequestOut(
         id=request.id, property_house_number=house_number, visitor_name=request.visitor_name,
         status=request.status, created_at=request.created_at, has_photo=photo_key is not None,

@@ -18,10 +18,13 @@ const STATUS_COPY: Record<WalkInRequestOut["status"], string> = {
 
 /** User-requested "bell": Guard logs a visitor with no prior Resident
  * pre-approval — name + flat number + an optional live-camera photo.
- * Every active Resident on that flat gets a repeated Allow/Deny push
- * (backend resends every ~15s for up to ~75s); this polls the same
- * request here so the Guard's own screen reflects the outcome without
- * needing a push of its own. */
+ * If the flat's Resident(s) require pre-approved visitors only, every
+ * active Resident on that flat gets a repeated Allow/Deny push (backend
+ * resends every ~15s for up to ~75s) and this polls the same request so
+ * the Guard's own screen reflects the outcome without needing a push of
+ * its own. Otherwise (the flat allows all visitors — the default) the
+ * backend has already let them in by the time this request resolves,
+ * so the status comes back ALLOWED immediately — no polling needed. */
 const FLAT_LOOKUP_DEBOUNCE_MS = 500;
 
 export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: () => void }) {
@@ -30,7 +33,11 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
   const [visitorName, setVisitorName] = useState("");
   const [photo, setPhoto] = useState<File | null>(null);
   const [request, setRequest] = useState<WalkInRequestOut | null>(null);
-  const [preApprovalWarning, setPreApprovalWarning] = useState(false);
+  // null = not yet known (still typing, debounce pending, or the flat
+  // number didn't resolve) — only true/false renders the rule banner,
+  // so an invalid/incomplete flat number never shows a misleading
+  // "allowed, no approval needed" message.
+  const [preApprovalWarning, setPreApprovalWarning] = useState<boolean | null>(null);
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
 
   const createMutation = useMutation({
@@ -38,23 +45,23 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
     onSuccess: (data) => setRequest(data),
   });
 
-  // User-requested: as soon as the Guard enters a flat number, check
-  // whether that flat's Resident has opted into "only pre-approved
-  // visitors" and warn if so — doesn't block anything, the Guard still
-  // proceeds the same way either way. Debounced so it's not one request
-  // per keystroke; a 404 (no such flat yet, still typing) just means no
-  // warning, not an error worth surfacing here.
+  // User-requested: as soon as the Guard enters a flat number, show
+  // that flat's actual visitor rule — "only pre-approved visitors" (the
+  // existing Allow/Deny push still applies) or "allow all visitors"
+  // (this walk-in will be let in immediately, no wait). Debounced so
+  // it's not one request per keystroke; a 404 (no such flat yet, still
+  // typing) just means unknown, not an error worth surfacing here.
   useEffect(() => {
     const trimmed = houseNumber.trim();
     if (!trimmed) {
-      setPreApprovalWarning(false);
+      setPreApprovalWarning(null);
       return;
     }
     const timer = setTimeout(() => {
       visitorsApi
         .flatLookup(trimmed)
         .then((r) => setPreApprovalWarning(r.data.requires_pre_approval_warning))
-        .catch(() => setPreApprovalWarning(false));
+        .catch(() => setPreApprovalWarning(null));
     }, FLAT_LOOKUP_DEBOUNCE_MS);
     return () => clearTimeout(timer);
   }, [houseNumber]);
@@ -81,7 +88,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
     setVisitorName("");
     setPhoto(null);
     setRequest(null);
-    setPreApprovalWarning(false);
+    setPreApprovalWarning(null);
     createMutation.reset();
   }
 
@@ -95,9 +102,17 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
       {!request && step === "form" && (
         <div className="space-y-4">
           <Input label="Flat number" value={houseNumber} onChange={(e) => setHouseNumber(e.target.value)} placeholder="e.g. B-402" />
-          {preApprovalWarning && (
-            <p className="text-sm border border-danger bg-danger/5 text-danger rounded px-3 py-2">
-              This flat's Resident only allows pre-approved visitors — confirm carefully before letting this visitor in.
+          {preApprovalWarning !== null && (
+            <p
+              className={
+                preApprovalWarning
+                  ? "text-sm border border-danger bg-danger/5 text-danger rounded px-3 py-2"
+                  : "text-sm border border-success bg-success/5 text-success rounded px-3 py-2"
+              }
+            >
+              {preApprovalWarning
+                ? "This flat only allows pre-approved visitors — this visitor will need the Resident's approval before entering."
+                : "This flat allows all visitors — this visitor will be let in as soon as you submit, no approval needed."}
             </p>
           )}
           <Input label="Visitor's name" value={visitorName} onChange={(e) => setVisitorName(e.target.value)} placeholder="e.g. Amazon Delivery" />

@@ -1,9 +1,11 @@
 """A Resident opting in, on their own Profile page, to "only let in
 visitors I've pre-approved" (PATCH /residents/property-links/{id}/
-visitor-preference), and the Guard-side warning that opt-in surfaces
+visitor-preference), and the Guard-side flag that opt-in surfaces
 while typing a flat number for a walk-in visitor
-(GET /visitors/flat-lookup). Doesn't change the existing walk-in
-Allow/Deny flow itself — see visitor_service.lookup_flat_for_guard."""
+(GET /visitors/flat-lookup). This flag is also the real rule
+POST /visitors/walk-in enforces now — see test_visitors.py's
+test_walk_in_is_auto_allowed_when_flat_does_not_require_pre_approval
+and test_walk_in_requires_approval_when_any_active_resident_opts_in."""
 import uuid
 from datetime import date, datetime, timezone
 
