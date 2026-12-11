@@ -6,6 +6,12 @@ import { complaintsApi } from "@/api/complaints";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
+import { ResidentReportSwitches, SocietyReports } from "@/pages/shared/SocietyReports";
+
+const ALL_REPORTS = {
+  show_maintenance_summary: true, show_outstanding: true, show_expenses: true,
+  show_income_balance: true, show_manager_performance: true,
+};
 
 function StatTile({ label, value }: { label: string; value: string | number }) {
   return (
@@ -29,8 +35,24 @@ function StatTile({ label, value }: { label: string; value: string | number }) {
  * to stay the one place they live.
  */
 export function ReportsPage({
-  showRatingSection, showWalletSection = false,
-}: { showRatingSection: boolean; showWalletSection?: boolean }) {
+  showRatingSection, showWalletSection = false, societyReports,
+}: {
+  showRatingSection: boolean;
+  showWalletSection?: boolean;
+  /** Society-wide financial reports (user-requested): "resident" shows the
+   * ones the Admin switched on; "admin" shows all of them plus the
+   * switches. Omitted (Sub-admin) shows none. */
+  societyReports?: "resident" | "admin";
+}) {
+  const isResident = societyReports === "resident";
+  const visibilityQuery = useQuery({
+    queryKey: ["reports", "resident-visibility"],
+    queryFn: () => reportsApi.residentVisibility().then((r) => r.data),
+    enabled: isResident,
+  });
+  const visible = isResident ? visibilityQuery.data : ALL_REPORTS;
+  const showManager = !isResident || !!visibilityQuery.data?.show_manager_performance;
+
   const maintenanceQuery = useQuery({
     queryKey: ["reports", "maintenance-summary"],
     queryFn: () => reportsApi.maintenanceSummary().then((r) => r.data),
@@ -38,6 +60,7 @@ export function ReportsPage({
   const managerQuery = useQuery({
     queryKey: ["reports", "manager-performance"],
     queryFn: () => reportsApi.managerPerformance().then((r) => r.data),
+    enabled: showManager,
   });
   const walletQuery = useQuery({
     queryKey: ["reports", "wallet-summary"],
@@ -64,8 +87,12 @@ export function ReportsPage({
         )}
       </div>
 
+      {societyReports === "admin" && <ResidentReportSwitches />}
+
       <section className="space-y-3">
-        <h2 className="text-sm font-medium text-navy-muted">Monthly Maintenance</h2>
+        <h2 className="text-sm font-medium text-navy-muted">
+          {isResident ? "Monthly Maintenance — your house" : "Monthly Maintenance"}
+        </h2>
         {maintenanceQuery.isLoading && <Loader />}
         {maintenanceQuery.isError && (
           <ErrorState message="Couldn't load the maintenance report." onRetry={() => maintenanceQuery.refetch()} />
@@ -85,6 +112,11 @@ export function ReportsPage({
         )}
       </section>
 
+      {societyReports && visible && (
+        <SocietyReports visible={visible} includeSummary={isResident} />
+      )}
+
+      {showManager && (
       <section className="space-y-3">
         <h2 className="text-sm font-medium text-navy-muted">Manager Performance</h2>
         {managerQuery.isLoading && <Loader />}
@@ -109,6 +141,7 @@ export function ReportsPage({
           />
         )}
       </section>
+      )}
 
       {showWalletSection && (
         <section className="space-y-3">

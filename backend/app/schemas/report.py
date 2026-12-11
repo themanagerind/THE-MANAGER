@@ -9,11 +9,11 @@ plus their own, for a Sub-admin). More report types get added here as
 they come up — this module is meant to be the one place they all live.
 """
 import uuid
-from datetime import datetime
+from datetime import date, datetime
 
 from pydantic import BaseModel
 
-from app.models.enums import ComplaintStatus
+from app.models.enums import ComplaintStatus, EntrySource, EntryType, LocationType
 
 
 class MaintenanceSummaryOut(BaseModel):
@@ -62,3 +62,75 @@ class SocietyPeopleOverviewOut(BaseModel):
     manager_count: int
     security_guard_count: int
     resident_count: int
+
+
+# --- Society-wide reports a Resident can see (user-requested) ---------------
+# The society's Admin decides which of these Residents see
+# (ResidentReportSettings); the Admin always sees all of them.
+
+
+class ResidentReportSettingsIn(BaseModel):
+    show_maintenance_summary: bool
+    show_outstanding: bool
+    show_expenses: bool
+    show_income_balance: bool
+    show_manager_performance: bool
+
+
+class ResidentReportSettingsOut(ResidentReportSettingsIn):
+    updated_at: datetime | None = None
+
+
+class OutstandingHouseOut(BaseModel):
+    """One house with unpaid maintenance — the house, its Wing/Row, who
+    lives there (owner-approved: names are shown to the society's
+    Residents when the Admin turns this report on), and how much is due."""
+
+    property_id: uuid.UUID
+    house_number: str
+    location_name: str | None
+    location_type: LocationType | None
+    resident_names: list[str]
+    pending_months: int
+    # Unpaid dues plus any penalty accrued on the overdue ones, as of today.
+    pending_amount: float
+    oldest_billing_month: date
+
+
+class OutstandingReportOut(BaseModel):
+    houses: list[OutstandingHouseOut]
+    houses_count: int
+    total_pending_amount: float
+
+
+class SocietyEntryOut(BaseModel):
+    """One income or expense line from the society's accounts."""
+
+    id: uuid.UUID
+    entry_type: EntryType
+    source: EntrySource
+    title: str
+    description: str | None
+    amount: float
+    entry_date: date
+    # An expense that came from an approved bill with a photo/PDF attached.
+    has_bill_file: bool
+
+
+class MonthEntriesOut(BaseModel):
+    month: str  # YYYY-MM
+    entries: list[SocietyEntryOut]
+    total: float
+
+
+class IncomeBalanceOut(BaseModel):
+    # All-time running totals (same as the Admin's Accounts page).
+    total_income: float
+    total_expense: float
+    balance: float
+    # The chosen month.
+    month: str
+    month_income: float
+    month_expense: float
+    income_entries: list[SocietyEntryOut]
+
