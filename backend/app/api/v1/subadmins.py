@@ -106,6 +106,17 @@ async def submit_resignation(
     return RoleRequestOut.model_validate(req)
 
 
+@router.get("/resignations/mine", response_model=list[RoleRequestOut])
+async def list_my_resignations(
+    db: Annotated[AsyncSession, Depends(get_db)],
+    current: Annotated[CurrentUser, Depends(require_role(Role.SUB_ADMIN))],
+) -> list[RoleRequestOut]:
+    """The Sub-admin's own resignation requests (newest first) — lets their
+    dashboard show a pending one instead of offering to resign again."""
+    reqs = await subadmin_service.list_my_resignations(db, current.society_id, current.user_id)
+    return [RoleRequestOut.model_validate(r) for r in reqs]
+
+
 @router.get("/resignations/pending", response_model=list[RoleRequestOut])
 async def list_pending_resignations(
     db: Annotated[AsyncSession, Depends(get_db)],

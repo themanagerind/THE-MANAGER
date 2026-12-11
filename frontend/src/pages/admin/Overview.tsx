@@ -5,6 +5,7 @@ import { paymentsApi } from "@/api/payments";
 import { Loader } from "@/components/States";
 import { Button } from "@/components/Button";
 import { PendingDeleteRequests } from "@/pages/admin/Properties";
+import { PendingSubAdminResignations } from "@/pages/admin/AssignSubAdmin";
 
 function StatCard({ label, value, to }: { label: string; value: number | string; to: string }) {
   return (
@@ -41,6 +42,7 @@ export function AdminOverview() {
       </div>
 
       <PendingDeleteRequests />
+      <PendingSubAdminResignations />
 
       {loading ? (
         <Loader />

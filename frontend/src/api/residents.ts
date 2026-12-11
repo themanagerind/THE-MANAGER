@@ -158,6 +158,8 @@ export const subadminsApi = {
    * scope, in one shot — no resignation request needed. */
   demote: (subAdminId: string) => apiClient.delete(`/subadmins/${subAdminId}`),
   submitResignation: (reason?: string) => apiClient.post<RoleRequestOut>("/subadmins/resignation", { reason }),
+  /** The Sub-admin's own resignation requests, newest first. */
+  myResignations: () => apiClient.get<RoleRequestOut[]>("/subadmins/resignations/mine"),
   pendingResignations: () => apiClient.get<RoleRequestOut[]>("/subadmins/resignations/pending"),
   decideResignation: (requestId: string, approve: boolean, decisionReason?: string) =>
     apiClient.post<RoleRequestOut>(`/subadmins/resignations/${requestId}/decision`, { approve, decision_reason: decisionReason }),
