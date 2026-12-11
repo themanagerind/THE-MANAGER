@@ -7,18 +7,28 @@ export function Modal({
   open, onClose, title, children,
 }: { open: boolean; onClose: () => void; title: string; children: ReactNode }) {
   const dialogRef = useRef<HTMLDivElement>(null);
+  // Latest onClose, read at key-press time. Callers often pass a new
+  // function on every render (e.g. an inline arrow in a form that keeps its
+  // input state in the same component) — if the effect below depended on
+  // onClose it would re-run on every keystroke and its focus() call would
+  // pull the cursor out of the input after each letter (user-reported on
+  // the Guard's walk-in form).
+  const onCloseRef = useRef(onClose);
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
 
   useEffect(() => {
     if (!open) return;
-    // Moves focus into the dialog on open and traps Tab inside it — without
-    // this, a keyboard-only user could Tab straight past a visually "open"
-    // modal into the page content behind the backdrop (the backdrop's
-    // onClick only blocks pointer interaction, not keyboard focus).
+    // Moves focus into the dialog once when it opens and traps Tab inside
+    // it — without this, a keyboard-only user could Tab straight past a
+    // visually "open" modal into the page content behind the backdrop (the
+    // backdrop's onClick only blocks pointer interaction, not keyboard focus).
     dialogRef.current?.focus();
 
     function onKey(e: KeyboardEvent) {
       if (e.key === "Escape") {
-        onClose();
+        onCloseRef.current();
         return;
       }
       if (e.key !== "Tab" || !dialogRef.current) return;
@@ -36,7 +46,7 @@ export function Modal({
     }
     document.addEventListener("keydown", onKey);
     return () => document.removeEventListener("keydown", onKey);
-  }, [open, onClose]);
+  }, [open]);
 
   if (!open) return null;
 
