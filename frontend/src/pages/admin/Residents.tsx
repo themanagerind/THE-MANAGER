@@ -86,9 +86,13 @@ export function AdminResidents() {
                     <Button onClick={() => approve.mutate(r.id)} loading={approve.isPending}>
                       Approve
                     </Button>
-                    <Button variant="secondary" onClick={() => setLinkingResident(r)}>
-                      Link property
-                    </Button>
+                    {/* Signup already links the house the resident picked —
+                        only offer this for one who somehow has none. */}
+                    {r.house_numbers.length === 0 && (
+                      <Button variant="secondary" onClick={() => setLinkingResident(r)}>
+                        Link property
+                      </Button>
+                    )}
                   </div>
                 ),
               },
