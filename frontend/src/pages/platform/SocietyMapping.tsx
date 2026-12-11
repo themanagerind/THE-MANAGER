@@ -559,6 +559,7 @@ function UnitsStep({
   return (
     <div className="space-y-3 max-w-md">
       {rows.length > 0 && <AddFloorToHouse societyId={societyId} rows={rows} properties={properties} onChanged={onUnitsChanged} />}
+      {rows.length > 0 && <MergeHouses societyId={societyId} rows={rows} properties={properties} onChanged={onUnitsChanged} />}
 
       <p className="text-sm text-navy-muted">
         Pick a Wing (then a floor) or a Row, say how many flats/houses are on it, then type each one's actual
@@ -702,6 +703,127 @@ function UnitsStep({
           {error && <p className="text-sm text-danger">{error}</p>}
         </>
       )}
+    </div>
+  );
+}
+
+/** Two houses on a Row billed and drawn as one: the merged house sits
+ * inside the main house's outline and gets no monthly bill of its own. */
+function MergeHouses({
+  societyId, rows, properties, onChanged,
+}: {
+  societyId: string;
+  rows: SocietyLocationOut[];
+  properties: PropertyOut[];
+  onChanged: () => void;
+}) {
+  const [rowId, setRowId] = useState("");
+  const [mainId, setMainId] = useState("");
+  const [mergeId, setMergeId] = useState("");
+  const [error, setError] = useState<string | null>(null);
+
+  const housesInRow = properties
+    .filter((p) => p.location_id === rowId)
+    .sort((a, b) => a.house_number.localeCompare(b.house_number, undefined, { numeric: true, sensitivity: "base" }));
+  const hasMergedIn = (id: string) => housesInRow.some((p) => p.merged_into_id === id);
+  const mainChoices = housesInRow.filter((p) => !p.merged_into_id);
+  const mergeChoices = housesInRow.filter((p) => p.id !== mainId && !p.merged_into_id && !hasMergedIn(p.id));
+  const merges = housesInRow.filter((p) => p.merged_into_id);
+  const numberOf = (id: string | null) => properties.find((p) => p.id === id)?.house_number ?? "";
+
+  const merge = useMutation({
+    mutationFn: () => societiesApi.mergeProperty(societyId, mainId, mergeId),
+    onSuccess: () => {
+      setMergeId("");
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't merge these houses.")),
+  });
+  const unmerge = useMutation({
+    mutationFn: (id: string) => societiesApi.unmergeProperty(societyId, id),
+    onSuccess: () => {
+      setError(null);
+      onChanged();
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't unmerge.")),
+  });
+
+  const selectClass = "w-full px-2 py-1.5 border border-line rounded text-sm text-ink bg-white focus:border-navy";
+
+  return (
+    <div className="space-y-2 border border-line rounded p-3 bg-paper">
+      <p className="text-sm font-medium text-navy">Merge two houses</p>
+      <p className="text-xs text-navy-muted">
+        The second house is drawn inside the main house&apos;s outline and gets no monthly bill of its own — only
+        the main house is billed. Bills already generated stay as they are.
+      </p>
+      <div className="grid grid-cols-3 gap-2">
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">Row</label>
+          <select
+            value={rowId}
+            onChange={(e) => { setRowId(e.target.value); setMainId(""); setMergeId(""); setError(null); }}
+            className={selectClass}
+          >
+            <option value="">Select a Row</option>
+            {rows.map((r) => (
+              <option key={r.id} value={r.id}>{r.name}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">Main house (billed)</label>
+          <select
+            value={mainId}
+            onChange={(e) => { setMainId(e.target.value); setMergeId(""); setError(null); }}
+            disabled={!rowId}
+            className={selectClass}
+          >
+            <option value="">Select a house</option>
+            {mainChoices.map((h) => (
+              <option key={h.id} value={h.id}>{h.house_number}</option>
+            ))}
+          </select>
+        </div>
+        <div>
+          <label className="block text-xs text-navy-muted mb-1">House to merge into it</label>
+          <select
+            value={mergeId}
+            onChange={(e) => { setMergeId(e.target.value); setError(null); }}
+            disabled={!mainId}
+            className={selectClass}
+          >
+            <option value="">Select a house</option>
+            {mergeChoices.map((h) => (
+              <option key={h.id} value={h.id}>{h.house_number}</option>
+            ))}
+          </select>
+        </div>
+      </div>
+      <Button variant="secondary" loading={merge.isPending} disabled={!mainId || !mergeId} onClick={() => merge.mutate()}>
+        Merge
+      </Button>
+      {merges.length > 0 && (
+        <ul className="space-y-1">
+          {merges.map((m) => (
+            <li key={m.id} className="flex items-center gap-2 text-sm text-ink">
+              <span className="flex-1">
+                {m.house_number} merged into {numberOf(m.merged_into_id)}
+              </span>
+              <button
+                type="button"
+                onClick={() => unmerge.mutate(m.id)}
+                disabled={unmerge.isPending}
+                className="text-xs text-navy-muted hover:text-danger underline"
+              >
+                Unmerge
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="text-xs text-danger">{error}</p>}
     </div>
   );
 }

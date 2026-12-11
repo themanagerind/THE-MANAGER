@@ -77,6 +77,8 @@ class PropertyOut(BaseModel):
     floors_above_ground: int
     status: str
     created_at: datetime
+    # The main house this one is merged into (drawn together, billed once).
+    merged_into_id: uuid.UUID | None = None
     # Whether an active Resident (owner/tenant) is currently linked — powers
     # the Structure Overview diagram's occupied (green) vs vacant (grey)
     # coloring. Not a DB column: property_service.list_properties computes
@@ -168,6 +170,12 @@ class FlatsStructureIn(BaseModel):
                 f"the limit is {_MAX_TOTAL_FLATS_PER_REQUEST}. Split it across a few requests."
             )
         return self
+
+
+class PropertyMergeIn(BaseModel):
+    """The house to fold into the main one (the path's property_id)."""
+
+    merge_property_id: uuid.UUID
 
 
 class BungalowStructureIn(BaseModel):

@@ -447,12 +447,26 @@ export function WingPreview({
  * "A1-8". Detected by actually finding that parent among this Row's own
  * properties (not just "contains a second hyphen"), so a base house
  * someone genuinely named with a hyphen in it isn't mistaken for one. */
-function groupRowHouses(properties: PropertyOut[]): { base: PropertyOut; floors: PropertyOut[] }[] {
-  const byNumber = new Map(properties.map((p) => [p.house_number, p]));
+function groupRowHouses(
+  properties: PropertyOut[]
+): { base: PropertyOut; floors: PropertyOut[]; merged: PropertyOut[] }[] {
+  // A house merged into another is drawn inside that main house's outline.
+  const mergedByMain = new Map<string, PropertyOut[]>();
+  const standalone: PropertyOut[] = [];
+  for (const p of properties) {
+    if (p.merged_into_id && properties.some((m) => m.id === p.merged_into_id)) {
+      if (!mergedByMain.has(p.merged_into_id)) mergedByMain.set(p.merged_into_id, []);
+      mergedByMain.get(p.merged_into_id)!.push(p);
+    } else {
+      standalone.push(p);
+    }
+  }
+
+  const byNumber = new Map(standalone.map((p) => [p.house_number, p]));
   const floorsByParent = new Map<string, PropertyOut[]>();
   const baseHouses: PropertyOut[] = [];
 
-  for (const p of properties) {
+  for (const p of standalone) {
     const lastDash = p.house_number.lastIndexOf("-");
     const parentNumber = lastDash === -1 ? null : p.house_number.slice(0, lastDash);
     const parent = parentNumber ? byNumber.get(parentNumber) : undefined;
@@ -469,6 +483,7 @@ function groupRowHouses(properties: PropertyOut[]): { base: PropertyOut; floors:
     .map((base) => ({
       base,
       floors: (floorsByParent.get(base.id) ?? []).sort(byHouseNumber),
+      merged: (mergedByMain.get(base.id) ?? []).sort(byHouseNumber),
     }));
 }
 
@@ -478,12 +493,34 @@ export function RowCard({
   if (properties.length === 0) return <EmptyCard label={row.name} />;
 
   const houses = groupRowHouses(properties);
-  const houseW = boxWidthFor(houses.map((h) => h.base.house_number), HOUSE_W);
-  const cols = gridColumns(houses.length, houseW);
-  const rows = Math.ceil(houses.length / cols);
-  const width = cols * houseW + (cols - 1) * GAP_X;
-  const height = rows * HOUSE_H + (rows - 1) * GAP_Y;
-  const extraFloorCount = properties.length - houses.length;
+  const houseW = boxWidthFor(
+    houses.flatMap((h) => [h.base, ...h.merged].map((p) => p.house_number)),
+    HOUSE_W
+  );
+  // Each house is one slot; a merged group takes as many side-by-side slots
+  // as it has houses, inside one outline. Groups wrap to the next line
+  // rather than splitting, so a merged outline is never broken in two.
+  const totalSlots = houses.reduce((n, h) => n + 1 + h.merged.length, 0);
+  const cols = gridColumns(totalSlots, houseW);
+  const lineWidth = cols * houseW + (cols - 1) * GAP_X;
+  const placed: { x: number; y: number; w: number; house: (typeof houses)[number] }[] = [];
+  let cursorX = 0;
+  let line = 0;
+  for (const house of houses) {
+    const slots = 1 + house.merged.length;
+    const w = slots * houseW + (slots - 1) * GAP_X;
+    if (cursorX > 0 && cursorX + w > lineWidth) {
+      cursorX = 0;
+      line += 1;
+    }
+    placed.push({ x: cursorX, y: line * (HOUSE_H + GAP_Y), w, house });
+    cursorX += w + GAP_X;
+  }
+  const width = Math.max(...placed.map((p) => p.x + p.w));
+  const height = (line + 1) * HOUSE_H + line * GAP_Y;
+  const extraFloorCount = houses.reduce((n, h) => n + h.floors.length, 0);
+  const mergedCount = houses.reduce((n, h) => n + h.merged.length, 0);
+  const unitCount = houses.length;
 
   const PAD = 4; // room for the drop shadow so it doesn't clip against the viewBox edge
 
@@ -497,18 +534,17 @@ export function RowCard({
           </filter>
         </defs>
         <g transform={`translate(${PAD}, ${PAD})`}>
-          {houses.map(({ base, floors }, i) => {
-            const col = i % cols;
-            const rowIdx = Math.floor(i / cols);
-            const x = col * (houseW + GAP_X);
-            const y = rowIdx * (HOUSE_H + GAP_Y);
+          {placed.map(({ x, y, w, house: { base, floors, merged } }) => {
             const occ = base.is_occupied;
+            const parts = [base, ...merged];
             const floorLabel =
               floors.length > 0
                 ? ` — plus ${floors.length} separately-occupied floor${floors.length !== 1 ? "s" : ""}: ${floors
                     .map((f) => f.house_number)
                     .join(", ")}`
                 : "";
+            const mergedLabel =
+              merged.length > 0 ? ` — merged with ${merged.map((m) => m.house_number).join(", ")}, billed as one` : "";
             return (
               <g
                 key={base.id}
@@ -516,18 +552,35 @@ export function RowCard({
                 onClick={() => onSelectUnit?.(row.id, null)}
                 filter={`url(#house-shadow-${row.id})`}
               >
-                <title>{`${base.house_number} — ${occ ? "occupied" : "vacant"}${floorLabel}`}</title>
+                <title>{`${base.house_number} — ${occ ? "occupied" : "vacant"}${mergedLabel}${floorLabel}`}</title>
                 <rect
-                  x={x} y={y} width={houseW} height={HOUSE_H} rx={6}
-                  fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1.4}
+                  x={x} y={y} width={w} height={HOUSE_H} rx={6}
+                  fill={occ ? OCC_FILL : VAC_FILL} stroke={occ ? OCC_STROKE : VAC_STROKE}
+                  strokeWidth={merged.length > 0 ? 2.2 : 1.4}
                 />
-                <text x={x + houseW / 2} y={y + HOUSE_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700} fill={occ ? OCC_TEXT : VAC_TEXT}>
-                  {base.house_number}
-                </text>
+                {parts.map((p, i) => {
+                  const partX = x + i * (houseW + GAP_X);
+                  return (
+                    <g key={p.id}>
+                      {i > 0 && (
+                        <line
+                          x1={partX - GAP_X / 2} y1={y + 6} x2={partX - GAP_X / 2} y2={y + HOUSE_H - 6}
+                          stroke={occ ? OCC_STROKE : VAC_STROKE} strokeWidth={1} strokeDasharray="3 3"
+                        />
+                      )}
+                      <text
+                        x={partX + houseW / 2} y={y + HOUSE_H / 2 + 4} textAnchor="middle" fontSize={11} fontWeight={700}
+                        fill={occ ? OCC_TEXT : VAC_TEXT}
+                      >
+                        {p.house_number}
+                      </text>
+                    </g>
+                  );
+                })}
                 {floors.length > 0 && (
                   <g>
-                    <circle cx={x + houseW - 7} cy={y + 7} r={7} fill="#0A1F44" stroke="#FFFFFF" strokeWidth={1.3} />
-                    <text x={x + houseW - 7} y={y + 10} textAnchor="middle" fontSize={9} fontWeight={700} fill="#FFFFFF">
+                    <circle cx={x + w - 7} cy={y + 7} r={7} fill="#0A1F44" stroke="#FFFFFF" strokeWidth={1.3} />
+                    <text x={x + w - 7} y={y + 10} textAnchor="middle" fontSize={9} fontWeight={700} fill="#FFFFFF">
                       +{floors.length}
                     </text>
                   </g>
@@ -538,7 +591,8 @@ export function RowCard({
         </g>
       </svg>
       <div className="text-xs text-navy-muted mt-1">
-        {houses.length} house{houses.length !== 1 ? "s" : ""}
+        {unitCount} house{unitCount !== 1 ? "s" : ""}
+        {mergedCount > 0 && ` (${mergedCount} merged into another house)`}
         {extraFloorCount > 0 &&
           ` (plus ${extraFloorCount} separately-occupied extra floor${extraFloorCount !== 1 ? "s" : ""})`}
       </div>

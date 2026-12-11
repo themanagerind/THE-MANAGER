@@ -388,3 +388,74 @@ async def update_property_status(
     await db.commit()
     await db.refresh(prop)
     return prop
+
+
+async def _get_property_or_404(db: AsyncSession, society_id: uuid.UUID, property_id: uuid.UUID) -> Property:
+    prop = (
+        await db.execute(
+            select(Property).where(Property.id == property_id, Property.society_id == society_id).with_for_update()
+        )
+    ).scalar_one_or_none()
+    if prop is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "Property not found in this society")
+    return prop
+
+
+async def merge_property(
+    db: AsyncSession, society_id: uuid.UUID, main_id: uuid.UUID, merge_id: uuid.UUID
+) -> Property:
+    """Folds one Bungalow house into another on the same Row: drawn inside
+    the main house's outline, and generate_monthly_bills bills only the
+    main house from then on. Bills already generated for the merged house
+    stay as they are. Its Residents would lose their house, so it must have
+    none; and no chains — the main house can't itself be merged away, and
+    a house that others are merged into can't be merged."""
+    if main_id == merge_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Pick two different houses to merge")
+    main = await _get_property_or_404(db, society_id, main_id)
+    other = await _get_property_or_404(db, society_id, merge_id)
+
+    if main.house_type != HouseType.BUNGALOW or other.house_type != HouseType.BUNGALOW:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Only Bungalow houses can be merged")
+    if main.location_id != other.location_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "Both houses must be on the same Row")
+    if main.merged_into_id is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{main.house_number} is itself merged into another house")
+    if other.merged_into_id is not None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{other.house_number} is already merged into another house")
+    others_merged_in = (
+        await db.execute(select(func.count()).select_from(Property).where(Property.merged_into_id == other.id))
+    ).scalar_one()
+    if others_merged_in:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"Other houses are merged into {other.house_number} — pick it as the main house instead",
+        )
+    residents = (
+        await db.execute(
+            select(func.count()).select_from(PropertyResident).where(
+                PropertyResident.property_id == other.id, PropertyResident.is_active.is_(True)
+            )
+        )
+    ).scalar_one()
+    if residents:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            f"{other.house_number} has a Resident linked — remove that link first, or merge the other way round",
+        )
+
+    other.merged_into_id = main.id
+    await db.commit()
+    await db.refresh(other)
+    return other
+
+
+async def unmerge_property(db: AsyncSession, society_id: uuid.UUID, property_id: uuid.UUID) -> Property:
+    """Splits a merged house back out — billed and drawn on its own again."""
+    prop = await _get_property_or_404(db, society_id, property_id)
+    if prop.merged_into_id is None:
+        raise HTTPException(status.HTTP_409_CONFLICT, f"{prop.house_number} isn't merged into another house")
+    prop.merged_into_id = None
+    await db.commit()
+    await db.refresh(prop)
+    return prop

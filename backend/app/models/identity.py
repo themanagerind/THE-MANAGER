@@ -290,6 +290,10 @@ class Property(Base, UUIDPKMixin, TimestampMixin):
     status: Mapped[str] = mapped_column(
         String(20), nullable=False, default="ACTIVE"
     )
+    # Set on the house that was merged into another one: drawn inside the
+    # main house's outline, and no monthly bill of its own (the main house
+    # carries it) — see property_service.merge_property.
+    merged_into_id: Mapped[uuid.UUID | None] = mapped_column(UUID(as_uuid=True), nullable=True, index=True)
 
     __table_args__ = (
         CheckConstraint(
@@ -309,6 +313,12 @@ class Property(Base, UUIDPKMixin, TimestampMixin):
             ["society_locations.society_id", "society_locations.id"],
             name="fk_properties_society_location",
         ),
+        ForeignKeyConstraint(
+            ["society_id", "merged_into_id"],
+            ["properties.society_id", "properties.id"],
+            name="fk_properties_merged_into",
+        ),
+        CheckConstraint("merged_into_id <> id", name="ck_properties_not_merged_into_self"),
         # NOTE: location_type-vs-house_type match (FLAT->WING, BUNGALOW->ROW) is a
         # cross-table rule — enforced via BEFORE INSERT/UPDATE trigger (Step 3),
         # not expressible as a single-table CHECK. See Schema Spec Sec 2.1 `properties`.

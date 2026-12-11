@@ -236,6 +236,13 @@ export const societiesApi = {
    * approvals are in. */
   requestPropertyDeletion: (societyId: string, propertyId: string) =>
     apiClient.post<PropertyDeleteRequestOut>(`/societies/${societyId}/properties/${propertyId}/delete-request`),
+  /** Folds `mergePropertyId` into `mainPropertyId` — drawn as one, billed once. */
+  mergeProperty: (societyId: string, mainPropertyId: string, mergePropertyId: string) =>
+    apiClient.post<PropertyOut>(`/societies/${societyId}/properties/${mainPropertyId}/merge`, {
+      merge_property_id: mergePropertyId,
+    }),
+  unmergeProperty: (societyId: string, propertyId: string) =>
+    apiClient.delete<PropertyOut>(`/societies/${societyId}/properties/${propertyId}/merge`),
 };
 
 export const propertyDeleteRequestsApi = {
