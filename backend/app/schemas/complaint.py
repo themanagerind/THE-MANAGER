@@ -4,7 +4,7 @@ from datetime import datetime
 
 from pydantic import BaseModel, Field
 
-from app.models.enums import ComplaintStatus
+from app.models.enums import ComplaintStatus, LocationType
 
 
 class ComplaintCreateIn(BaseModel):
@@ -31,6 +31,13 @@ class ComplaintOut(BaseModel):
     description: str
     status: ComplaintStatus
     created_at: datetime
+    # Where the complaint comes from (user-requested): the complainant's
+    # house and its Wing/Row, plus their name — so the Manager/Admin can
+    # tell which building it's about. Filled in on list responses.
+    property_house_number: str | None = None
+    location_name: str | None = None
+    location_type: LocationType | None = None
+    resident_name: str | None = None
 
     model_config = {"from_attributes": True}
 

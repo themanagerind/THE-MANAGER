@@ -51,7 +51,15 @@ async def list_all(
         )
     else:
         complaints = await complaint_service.list_complaints(db, current.society_id)
-    return [ComplaintOut.model_validate(c) for c in complaints]
+    origins = await complaint_service.complaint_origins(db, list(complaints))
+    items = []
+    for c in complaints:
+        item = ComplaintOut.model_validate(c)
+        (
+            item.property_house_number, item.location_name, item.location_type, item.resident_name,
+        ) = origins.get(c.id, (None, None, None, None))
+        items.append(item)
+    return items
 
 
 @router.patch("/{complaint_id}/status", response_model=ComplaintOut)

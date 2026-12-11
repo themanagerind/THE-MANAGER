@@ -7,8 +7,8 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.models.enums import ComplaintStatus, Role
-from app.models.identity import UserRole
+from app.models.enums import ComplaintStatus, LocationType, Role
+from app.models.identity import Property, SocietyLocation, User, UserRole
 from app.models.operations import Complaint, ComplaintAssignment, ComplaintRating
 from app.services import notification_service
 from app.services.scope_service import resident_owns_or_rents_property, subadmin_has_scope_over_property, user_has_active_role
@@ -223,3 +223,32 @@ async def filter_by_subadmin_scope(
         if await subadmin_has_scope_over_property(db, sub_admin_id, c.property_id, society_id):
             result.append(c)
     return result
+
+
+async def complaint_origins(
+    db: AsyncSession, complaints: list[Complaint]
+) -> dict[uuid.UUID, tuple[str | None, str | None, LocationType | None, str | None]]:
+    """(house number, Wing/Row name, Wing/Row type, complainant name) per complaint id, in
+    two queries for the whole list — user-requested so a Manager/Admin can
+    see which building a complaint is about."""
+    if not complaints:
+        return {}
+    property_ids = {c.property_id for c in complaints}
+    resident_ids = {c.resident_id for c in complaints}
+    places = {
+        pid: (house_number, location_name, location_type)
+        for pid, house_number, location_name, location_type in (
+            await db.execute(
+                select(Property.id, Property.house_number, SocietyLocation.name, SocietyLocation.location_type)
+                .outerjoin(SocietyLocation, SocietyLocation.id == Property.location_id)
+                .where(Property.id.in_(property_ids))
+            )
+        ).all()
+    }
+    names = dict(
+        (await db.execute(select(User.id, User.full_name).where(User.id.in_(resident_ids)))).all()
+    )
+    return {
+        c.id: (*places.get(c.property_id, (None, None, None)), names.get(c.resident_id))
+        for c in complaints
+    }
