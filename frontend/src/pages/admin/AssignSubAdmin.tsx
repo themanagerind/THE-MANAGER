@@ -1,6 +1,8 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { residentsApi, subadminsApi, type ResidentOut, type SubAdminAssignmentOut } from "@/api/residents";
+import {
+  residentsApi, subadminsApi, type ResidentOut, type RoleRequestOut, type SubAdminAssignmentOut,
+} from "@/api/residents";
 import { locationsApi, type SocietyLocationOut } from "@/api/societies";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Table } from "@/components/Table";
@@ -80,7 +82,9 @@ export function AssignSubAdmin() {
   });
 
   function handleRevoke(a: SubAdminAssignmentOut) {
-    if (window.confirm(`Remove ${a.sub_admin_name} as Sub-admin of ${a.location_name}?`)) {
+    const lastRow = (assignmentsQuery.data ?? []).filter((x) => x.sub_admin_id === a.sub_admin_id).length === 1;
+    const note = lastRow ? " This is their only Wing/Row, so they stop being a Sub-admin altogether." : "";
+    if (window.confirm(`Remove ${a.sub_admin_name} as Sub-admin of ${a.location_name}?${note}`)) {
       revoke.mutate(a.scope_id);
     }
   }
@@ -105,6 +109,8 @@ export function AssignSubAdmin() {
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold text-navy">Assign Sub-admin</h1>
+
+      <PendingSubAdminResignations />
 
       <div className="space-y-4 rounded border border-line bg-paper p-4 max-w-md">
         <div>
@@ -229,5 +235,89 @@ export function AssignSubAdmin() {
         )}
       </section>
     </div>
+  );
+}
+
+/** Sub-admins asking to step down. Approving removes their Sub-admin role
+ * and every Wing/Row they cover; they stay a Resident. Also shown on the
+ * Admin Overview. */
+export function PendingSubAdminResignations() {
+  const queryClient = useQueryClient();
+  const [reasonDrafts, setReasonDrafts] = useState<Record<string, string>>({});
+  const [error, setError] = useState<string | null>(null);
+  const pendingKey = ["admin", "subadmins", "resignations", "pending"];
+  const pending = useQuery({ queryKey: pendingKey, queryFn: () => subadminsApi.pendingResignations().then((r) => r.data) });
+  const assignments = useQuery({
+    queryKey: ["admin", "subadmins", "all"],
+    queryFn: () => subadminsApi.listAll().then((r) => r.data),
+  });
+
+  const decide = useMutation({
+    mutationFn: ({ id, approve }: { id: string; approve: boolean }) =>
+      subadminsApi.decideResignation(id, approve, reasonDrafts[id]?.trim() || undefined),
+    onSuccess: () => {
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey: pendingKey });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "subadmins", "all"] });
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't record your decision.")),
+  });
+
+  if (pending.isError) {
+    return <ErrorState message="Couldn't load Sub-admin resignations." onRetry={() => pending.refetch()} />;
+  }
+  if (!pending.data || pending.data.length === 0) return null;
+
+  const rowsOf = (userId: string) => (assignments.data ?? []).filter((a) => a.sub_admin_id === userId);
+
+  return (
+    <section className="space-y-2 border border-line rounded p-3 bg-paper">
+      <h2 className="text-sm font-medium text-navy-muted">Sub-admin resignations ({pending.data.length})</h2>
+      {error && <p className="text-xs text-danger">{error}</p>}
+      <ul className="space-y-2">
+        {pending.data.map((req: RoleRequestOut) => {
+          const rows = rowsOf(req.user_id);
+          const name = rows[0]?.sub_admin_name ?? "A Sub-admin";
+          const rowNames = rows.map((a) => a.location_name).join(", ");
+          return (
+            <li key={req.id} className="flex flex-col gap-1.5 px-3 py-2 border border-line rounded bg-white">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <span className="text-sm text-ink">
+                  {name}
+                  {rowNames && <span className="text-xs text-navy-muted"> — Sub-admin of {rowNames}</span>}
+                  {req.reason && <span className="block text-xs text-navy-muted">Reason: {req.reason}</span>}
+                </span>
+                <div className="flex items-center gap-2">
+                  <Button
+                    variant="secondary"
+                    loading={decide.isPending && decide.variables?.id === req.id && decide.variables.approve}
+                    onClick={() => {
+                      if (window.confirm(`Approve ${name}'s resignation? They stop being Sub-admin${rowNames ? ` of ${rowNames}` : ""}.`)) {
+                        decide.mutate({ id: req.id, approve: true });
+                      }
+                    }}
+                  >
+                    Approve
+                  </Button>
+                  <Button
+                    variant="danger"
+                    loading={decide.isPending && decide.variables?.id === req.id && !decide.variables.approve}
+                    onClick={() => decide.mutate({ id: req.id, approve: false })}
+                  >
+                    Reject
+                  </Button>
+                </div>
+              </div>
+              <input
+                value={reasonDrafts[req.id] ?? ""}
+                onChange={(e) => setReasonDrafts((prev) => ({ ...prev, [req.id]: e.target.value }))}
+                placeholder="Reason (optional, shown to them if you reject)"
+                className="px-2 py-1 border border-line rounded text-xs text-ink bg-white focus:border-navy"
+              />
+            </li>
+          );
+        })}
+      </ul>
+    </section>
   );
 }

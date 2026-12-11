@@ -197,6 +197,75 @@ export function SubAdminOverview() {
           </div>
         </section>
       )}
+
+      <ResignAsSubAdmin />
     </div>
+  );
+}
+
+/** The Sub-admin stepping down themselves — the Admin approves it (which
+ * removes the Sub-admin role and every Wing/Row) or rejects it. */
+function ResignAsSubAdmin() {
+  const queryClient = useQueryClient();
+  const [open, setOpen] = useState(false);
+  const [reason, setReason] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const queryKey = ["subadmin", "resignations", "mine"];
+  const mine = useQuery({ queryKey, queryFn: () => subadminsApi.myResignations().then((r) => r.data) });
+  const latest = mine.data?.[0];
+
+  const submit = useMutation({
+    mutationFn: () => subadminsApi.submitResignation(reason.trim() || undefined),
+    onSuccess: () => {
+      setOpen(false);
+      setReason("");
+      setError(null);
+      void queryClient.invalidateQueries({ queryKey });
+    },
+    onError: (e) => setError(apiErrorMessage(e, "Couldn't send your resignation.")),
+  });
+
+  if (!mine.data) return null;
+
+  return (
+    <section className="space-y-2 border border-line rounded p-3 bg-paper max-w-xl">
+      <h2 className="text-sm font-medium text-navy-muted">Step down as Sub-admin</h2>
+      {latest?.status === "PENDING" ? (
+        <p className="text-sm text-ink">
+          Your resignation was sent on {new Date(latest.created_at).toLocaleDateString("en-IN")} and is waiting for
+          the Admin&apos;s approval.
+        </p>
+      ) : (
+        <>
+          {latest?.status === "REJECTED" && (
+            <p className="text-xs text-navy-muted">
+              The Admin didn&apos;t accept your last resignation{latest.decision_reason ? `: ${latest.decision_reason}` : "."}
+            </p>
+          )}
+          {!open ? (
+            <Button variant="danger" onClick={() => setOpen(true)}>Resign as Sub-admin</Button>
+          ) : (
+            <div className="space-y-2">
+              <input
+                value={reason}
+                onChange={(e) => setReason(e.target.value)}
+                placeholder="Reason (optional)"
+                className="w-full px-3 py-2 border border-line rounded text-sm text-ink bg-white focus:border-navy"
+              />
+              <p className="text-xs text-navy-muted">
+                Once the Admin approves, you stop being Sub-admin of all your Wings/Rows. You stay a Resident.
+              </p>
+              <div className="flex gap-2">
+                <Button variant="danger" loading={submit.isPending} onClick={() => submit.mutate()}>
+                  Send resignation
+                </Button>
+                <Button variant="secondary" onClick={() => setOpen(false)}>Cancel</Button>
+              </div>
+            </div>
+          )}
+        </>
+      )}
+      {error && <p className="text-sm text-danger">{error}</p>}
+    </section>
   );
 }

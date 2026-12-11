@@ -267,7 +267,43 @@ async def revoke_scope(db: AsyncSession, society_id: uuid.UUID, scope_id: uuid.U
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Scope not found in this society")
     if scope.revoked_at is not None:
         raise HTTPException(status.HTTP_409_CONFLICT, "Scope already revoked")
-    scope.revoked_at = datetime.now(timezone.utc)
+
+    # Removing someone's last Wing/Row removes their Sub-admin role too —
+    # a role with no Rows still counted toward Proposal/Expense Bill
+    # thresholds (active_subadmin_ids is role-based) while covering nothing.
+    other_active_scopes = (
+        await db.execute(
+            select(SubAdminScope.id).where(
+                SubAdminScope.sub_admin_id == scope.sub_admin_id,
+                SubAdminScope.revoked_at.is_(None),
+                SubAdminScope.id != scope.id,
+            )
+        )
+    ).first()
+    now = datetime.now(timezone.utc)
+    if other_active_scopes is None:
+        # Same guard as demote_subadmin: the last active Sub-admin can't go
+        # while an expense bill still needs their approval.
+        active_ids = await active_subadmin_ids(db, society_id)
+        if active_ids == {scope.sub_admin_id} and await expense_bill_service.has_pending_bills(db, society_id):
+            raise HTTPException(
+                status.HTTP_409_CONFLICT,
+                "This is the only active Sub-admin's last Wing/Row and an expense bill is pending approval — "
+                "have it approved/rejected, or promote another Sub-admin, first",
+            )
+        role = (
+            await db.execute(
+                select(UserRole).where(
+                    UserRole.user_id == scope.sub_admin_id,
+                    UserRole.role == Role.SUB_ADMIN,
+                    UserRole.revoked_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
+        if role is not None:
+            role.revoked_at = now
+
+    scope.revoked_at = now
     await db.commit()
     await db.refresh(scope)
     return scope
@@ -354,6 +390,21 @@ async def submit_resignation(
     await db.commit()
     await db.refresh(req)
     return req
+
+
+async def list_my_resignations(db: AsyncSession, society_id: uuid.UUID, sub_admin_id: uuid.UUID) -> list[RoleRequest]:
+    """A Sub-admin's own resignation requests, newest first."""
+    return (
+        await db.execute(
+            select(RoleRequest)
+            .where(
+                RoleRequest.society_id == society_id,
+                RoleRequest.user_id == sub_admin_id,
+                RoleRequest.request_type == RoleRequestType.SUB_ADMIN_RESIGNATION,
+            )
+            .order_by(RoleRequest.created_at.desc())
+        )
+    ).scalars().all()
 
 
 async def list_pending_resignations(db: AsyncSession, society_id: uuid.UUID) -> list[RoleRequest]:

@@ -452,6 +452,61 @@ async def test_admin_can_list_and_revoke_scope(client: AsyncClient, db_session: 
     assert resp.json() == []  # revoked scopes aren't "active" scopes anymore
 
 
+async def _active_subadmin_role(db_session: AsyncSession, user_id) -> UserRole | None:
+    db_session.expire_all()
+    return (
+        await db_session.execute(
+            select(UserRole).where(
+                UserRole.user_id == user_id, UserRole.role == Role.SUB_ADMIN, UserRole.revoked_at.is_(None)
+            )
+        )
+    ).scalar_one_or_none()
+
+
+async def test_removing_last_row_removes_subadmin_role(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed_admin_and_resident(db_session)
+    headers = auth_headers(seeded["admin"].id, seeded["society"].id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        "/api/v1/subadmins/promote",
+        json={
+            "resident_id": str(seeded["resident"].id),
+            "location_ids": [str(seeded["wing_a"].id), str(seeded["wing_b"].id)],
+        },
+        headers=headers,
+    )
+    scope_a, scope_b = (s["id"] for s in resp.json())
+    resident_id = seeded["resident"].id
+
+    assert (await client.delete(f"/api/v1/subadmins/scopes/{scope_a}", headers=headers)).status_code == 200
+    assert await _active_subadmin_role(db_session, resident_id) is not None  # still covers Wing B
+
+    assert (await client.delete(f"/api/v1/subadmins/scopes/{scope_b}", headers=headers)).status_code == 200
+    assert await _active_subadmin_role(db_session, resident_id) is None  # last Row gone -> role gone
+
+
+async def test_subadmin_can_see_own_resignation(client: AsyncClient, db_session: AsyncSession):
+    seeded = await _seed_admin_and_resident(db_session)
+    admin_headers = auth_headers(seeded["admin"].id, seeded["society"].id, Role.ADMIN, [Role.ADMIN])
+    await client.post(
+        "/api/v1/subadmins/promote",
+        json={"resident_id": str(seeded["resident"].id), "location_ids": [str(seeded["wing_a"].id)]},
+        headers=admin_headers,
+    )
+    sub_headers = auth_headers(
+        seeded["resident"].id, seeded["society"].id, Role.SUB_ADMIN, [Role.SUB_ADMIN, Role.RESIDENT]
+    )
+    resp = await client.get("/api/v1/subadmins/resignations/mine", headers=sub_headers)
+    assert resp.json() == []
+
+    resp = await client.post("/api/v1/subadmins/resignation", json={"reason": "Moving out"}, headers=sub_headers)
+    assert resp.status_code == 200
+    resp = await client.get("/api/v1/subadmins/resignations/mine", headers=sub_headers)
+    assert [(r["status"], r["reason"]) for r in resp.json()] == [("PENDING", "Moving out")]
+
+    resp = await client.get("/api/v1/subadmins/resignations/mine", headers=admin_headers)
+    assert resp.status_code == 403
+
+
 # --- DELETE /subadmins/{id} (demote) -----------------------------------------
 
 
