@@ -1,6 +1,6 @@
 import { apiClient } from "@/api/client";
 import { enqueue } from "@/api/offlineQueue";
-import type { ComplaintStatus } from "@/types/enums";
+import type { ComplaintStatus, LocationType } from "@/types/enums";
 
 export interface ComplaintOut {
   id: string;
@@ -12,6 +12,23 @@ export interface ComplaintOut {
   description: string;
   status: ComplaintStatus;
   created_at: string;
+  /** Where it comes from — the complainant's house, its Wing/Row and their
+   * name (filled in on GET /complaints). */
+  property_house_number?: string | null;
+  location_name?: string | null;
+  location_type?: LocationType | null;
+  resident_name?: string | null;
+}
+
+/** "A1-05 · Row A1" style label for a complaint's house — empty parts skipped.
+ * The type word is left off when the Wing/Row's own name already says it. */
+export function complaintPlace(c: ComplaintOut): string {
+  const kind = c.location_type === "ROW" ? "Row" : c.location_type === "WING" ? "Wing" : "";
+  const location =
+    c.location_name && kind && !c.location_name.toLowerCase().startsWith(kind.toLowerCase())
+      ? `${kind} ${c.location_name}`
+      : c.location_name;
+  return [c.property_house_number, location].filter(Boolean).join(" · ") || "—";
 }
 
 export interface ComplaintCreateInput {

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { complaintsApi, type ComplaintOut } from "@/api/complaints";
+import { complaintsApi, complaintPlace, type ComplaintOut } from "@/api/complaints";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Table } from "@/components/Table";
@@ -52,7 +52,24 @@ export function AdminComplaints() {
         <Table<ComplaintOut>
           keyFor={(c) => c.id}
           columns={[
-            { header: "Title", render: (c) => <span className="font-medium">{c.title}</span> },
+            {
+              header: "Complaint",
+              render: (c) => (
+                <div className="max-w-xs">
+                  <p className="font-medium">{c.title}</p>
+                  <p className="text-xs text-navy-muted whitespace-pre-wrap">{c.description}</p>
+                </div>
+              ),
+            },
+            {
+              header: "House",
+              render: (c) => (
+                <div>
+                  <p className="font-medium">{complaintPlace(c)}</p>
+                  {c.resident_name && <p className="text-xs text-navy-muted">{c.resident_name}</p>}
+                </div>
+              ),
+            },
             { header: "Category", render: (c) => c.category },
             { header: "Status", render: (c) => <Badge status={c.status}>{c.status.replace("_", " ")}</Badge> },
             { header: "Raised", render: (c) => new Date(c.created_at).toLocaleDateString("en-IN") },

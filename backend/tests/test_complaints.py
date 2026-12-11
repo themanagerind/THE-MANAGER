@@ -472,3 +472,27 @@ async def test_subadmin_can_rate_own_complaint_even_outside_assigned_scope(
     subadmin_headers = auth_headers(subadmin.id, society_id, Role.SUB_ADMIN, [Role.RESIDENT, Role.SUB_ADMIN])
     resp = await client.post(f"/api/v1/complaints/{complaint_id}/rating", json={"rating": 3}, headers=subadmin_headers)
     assert resp.status_code == 200
+
+
+async def test_complaint_list_shows_where_it_comes_from(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: the Manager's/Admin's complaint list shows the
+    complainant's house, its Wing/Row and their name, so it's clear which
+    building the complaint is about."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    resident, manager, prop = await _seed_resident_manager_and_complaint(db_session, society_id, admin_id)
+    resident_headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    manager_headers = auth_headers(manager.id, society_id, Role.MANAGER, [Role.MANAGER])
+    await _create_and_assign_complaint(client, resident_headers, admin_headers, prop.id, manager.id)
+
+    for headers in (manager_headers, admin_headers, resident_headers):
+        resp = await client.get("/api/v1/complaints", headers=headers)
+        assert resp.status_code == 200
+        item = resp.json()[0]
+        assert item["property_house_number"] == "101"
+        assert item["location_name"] == "Wing A"
+        assert item["location_type"] == "WING"
+        assert item["resident_name"] == "Resident"
