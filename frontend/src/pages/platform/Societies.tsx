@@ -262,8 +262,14 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
   const [createdHouses, setCreatedHouses] = useState<PropertyOut[] | null>(null);
   const [structureError, setStructureError] = useState<string | null>(null);
 
-  const bungalowFieldsFilled = [rowCount, housesPerRow].filter((v) => v.trim() !== "").length;
-  const bungalowPartial = bungalowFieldsFilled > 0 && bungalowFieldsFilled < 2;
+  // Row names typed below are the Rows — houses go into those, rather than a
+  // second, generic "Row 1".."Row N" set alongside them.
+  const namedRows = structureType === "BUNGALOW" ? locations.map((l) => l.name.trim()).filter(Boolean) : [];
+  const useNamedRows = namedRows.length > 0;
+  const bungalowFields = useNamedRows ? [housesPerRow] : [rowCount, housesPerRow];
+  const bungalowFieldsFilled = bungalowFields.filter((v) => v.trim() !== "").length;
+  const bungalowComplete = bungalowFieldsFilled === bungalowFields.length;
+  const bungalowPartial = bungalowFieldsFilled > 0 && !bungalowComplete;
   const structureIncomplete = structureType === "BUNGALOW" && bungalowPartial;
 
   const create = useMutation({
@@ -281,9 +287,11 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
 
       let houses: PropertyOut[] | null = null;
       let structureErr: string | null = null;
-      if (structureType === "BUNGALOW" && bungalowFieldsFilled === 2) {
+      if (structureType === "BUNGALOW" && bungalowComplete) {
         try {
-          const r = await societiesApi.generateBungalowStructure(society.id, Number(rowCount), Number(housesPerRow));
+          const r = await societiesApi.generateBungalowStructure(
+            society.id, useNamedRows ? namedRows : Number(rowCount), Number(housesPerRow)
+          );
           houses = r.data;
         } catch (e) {
           structureErr = apiErrorMessage(
@@ -404,7 +412,9 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
           ) : (
             <>
               <div className="grid grid-cols-2 gap-2">
-                <Input label="Rows" type="number" value={rowCount} onChange={(e) => setRowCount(e.target.value)} />
+                {!useNamedRows && (
+                  <Input label="Rows" type="number" value={rowCount} onChange={(e) => setRowCount(e.target.value)} />
+                )}
                 <Input
                   label="Houses/row"
                   type="number"
@@ -412,6 +422,12 @@ function CreateSocietyModal({ onClose, onSuccess }: { onClose: () => void; onSuc
                   onChange={(e) => setHousesPerRow(e.target.value)}
                 />
               </div>
+              {useNamedRows && (
+                <p className="text-xs text-navy-muted mt-1">
+                  Houses will be created inside the {namedRows.length} Row(s) named below — e.g.{" "}
+                  {namedRows[0]}-1, {namedRows[0]}-2… No extra "Row 1, Row 2" Rows are made.
+                </p>
+              )}
               <p className="text-xs text-navy-muted mt-1">
                 Every house starts at ground floor only — set additional storeys per house after creating.
               </p>

@@ -748,6 +748,62 @@ async def test_platform_owner_can_generate_bungalow_structure_and_set_floors(
     assert prop.floors_above_ground == 2
 
 
+async def test_bungalow_structure_fills_named_rows_instead_of_generic_ones(
+    client: AsyncClient, db_session: AsyncSession
+):
+    """Names typed at creation (already on record as Rows) get the houses —
+    no parallel generic "Row 1".."Row N" set left behind to be billed."""
+    owner = await _seed_platform_owner(db_session, "9700000071")
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+    resp = await client.post(
+        "/api/v1/societies",
+        json=_create_society_body(
+            "Named Rows Society", structure_type="BUNGALOW",
+            locations=[{"name": "A1", "location_type": "ROW"}, {"name": "B1", "location_type": "ROW"}],
+        ),
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    society_id = resp.json()["id"]
+
+    resp = await client.post(
+        f"/api/v1/societies/{society_id}/structure/bungalows",
+        json={"row_names": ["A1", "B1", "C"], "houses_per_row": 2},
+        headers=headers,
+    )
+    assert resp.status_code == 200
+    assert sorted(p["house_number"] for p in resp.json()) == ["A1-1", "A1-2", "B1-1", "B1-2", "C-1", "C-2"]
+
+    locations = (
+        await db_session.execute(
+            select(SocietyLocation).where(SocietyLocation.society_id == uuid.UUID(society_id))
+        )
+    ).scalars().all()
+    assert sorted(loc.name for loc in locations) == ["A1", "B1", "C"]
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"row_count": 2, "row_names": ["A1"], "houses_per_row": 2},
+        {"houses_per_row": 2},
+        {"row_names": ["A1", "A1"], "houses_per_row": 2},
+        {"row_names": ["  "], "houses_per_row": 2},
+    ],
+)
+async def test_bungalow_structure_rejects_bad_row_source(client: AsyncClient, db_session: AsyncSession, body):
+    owner = await _seed_platform_owner(db_session, "97" + str(uuid.uuid4().int)[:8])
+    headers = auth_headers(owner.id, None, Role.PLATFORM_OWNER, [Role.PLATFORM_OWNER])
+    resp = await client.post(
+        "/api/v1/societies",
+        json=_create_society_body(f"Bad Row Source {uuid.uuid4().hex[:6]}", structure_type="BUNGALOW"),
+        headers=headers,
+    )
+    society_id = resp.json()["id"]
+    resp = await client.post(f"/api/v1/societies/{society_id}/structure/bungalows", json=body, headers=headers)
+    assert resp.status_code == 422
+
+
 async def test_create_society_rejects_locations_mismatching_structure_type(
     client: AsyncClient, db_session: AsyncSession
 ):

@@ -270,21 +270,43 @@ async def generate_bungalow_structure(
             "This society is Flats-structured — Rows/Houses can't be added to it.",
         )
 
-    rows = [
-        SocietyLocation(society_id=society_id, name=f"Row {r}", location_type=LocationType.ROW)
-        for r in range(1, body.row_count + 1)
-    ]
-    db.add_all(rows)
+    if body.row_names is not None:
+        existing = {
+            loc.name: loc
+            for loc in (
+                await db.execute(
+                    select(SocietyLocation).where(
+                        SocietyLocation.society_id == society_id,
+                        SocietyLocation.location_type == LocationType.ROW,
+                        SocietyLocation.name.in_(body.row_names),
+                    )
+                )
+            ).scalars()
+        }
+        rows = [
+            existing.get(name) or SocietyLocation(society_id=society_id, name=name, location_type=LocationType.ROW)
+            for name in body.row_names
+        ]
+        new_rows = [row for row in rows if row.name not in existing]
+        prefixes = list(body.row_names)
+    else:
+        rows = [
+            SocietyLocation(society_id=society_id, name=f"Row {r}", location_type=LocationType.ROW)
+            for r in range(1, (body.row_count or 0) + 1)
+        ]
+        new_rows = rows
+        prefixes = [f"R{r}" for r in range(1, len(rows) + 1)]
+    db.add_all(new_rows)
     await db.flush()  # need row.id before adding houses below
 
     properties: list[Property] = []
-    for r_idx, row in enumerate(rows, start=1):
+    for row, prefix in zip(rows, prefixes):
         for h in range(1, body.houses_per_row + 1):
             properties.append(
                 Property(
                     society_id=society_id,
                     location_id=row.id,
-                    house_number=f"R{r_idx}-{h}",
+                    house_number=f"{prefix}-{h}",
                     house_type=HouseType.BUNGALOW,
                     floor_number=None,
                     floors_above_ground=0,

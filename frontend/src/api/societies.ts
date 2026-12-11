@@ -197,9 +197,10 @@ export const societiesApi = {
   ) => apiClient.post<PropertyOut[]>(`/societies/${id}/structure/flats`, { wings }),
   /** Bulk-generates every row/house at ground-floor-only — extra storeys
    * per house are set afterward via updatePropertyFloors. */
-  generateBungalowStructure: (id: string, rowCount: number, housesPerRow: number) =>
+  generateBungalowStructure: (id: string, rows: number | string[], housesPerRow: number) =>
     apiClient.post<PropertyOut[]>(`/societies/${id}/structure/bungalows`, {
-      row_count: rowCount, houses_per_row: housesPerRow,
+      ...(Array.isArray(rows) ? { row_names: rows } : { row_count: rows }),
+      houses_per_row: housesPerRow,
     }),
   listProperties: (id: string) => apiClient.get<PropertyOut[]>(`/societies/${id}/properties`),
   updatePropertyFloors: (societyId: string, propertyId: string, floorsAboveGround: number) =>
