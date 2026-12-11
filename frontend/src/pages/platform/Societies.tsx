@@ -70,9 +70,12 @@ export function PlatformSocieties() {
     queryFn: () => adminsApi.pending().then((r) => r.data),
   });
 
-  const toggleStatus = useMutation({
-    mutationFn: (society: SocietyOut) =>
-      societiesApi.updateStatus(society.id, society.status === "SUSPENDED" ? "ACTIVE" : "SUSPENDED"),
+  // Suspended societies live on their own page (Suspended Societies in the
+  // sidebar), where they can be reactivated — kept off this list.
+  const visibleSocieties = societiesQuery.data?.filter((s) => s.status !== "SUSPENDED");
+
+  const suspend = useMutation({
+    mutationFn: (society: SocietyOut) => societiesApi.updateStatus(society.id, "SUSPENDED"),
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["platform", "societies"] }),
   });
 
@@ -100,10 +103,10 @@ export function PlatformSocieties() {
         {societiesQuery.isError && (
           <ErrorState message="Couldn't load societies." onRetry={() => societiesQuery.refetch()} />
         )}
-        {societiesQuery.data && societiesQuery.data.length === 0 && (
+        {visibleSocieties && visibleSocieties.length === 0 && (
           <EmptyState title="No societies yet" description="Create the first one to get started." />
         )}
-        {societiesQuery.data && societiesQuery.data.length > 0 && (
+        {visibleSocieties && visibleSocieties.length > 0 && (
           <Table<SocietyOut>
             keyFor={(s) => s.id}
             columns={[
@@ -150,20 +153,24 @@ export function PlatformSocieties() {
                       Mapping
                     </Link>
                     <Button variant="secondary" onClick={() => setEditing(s)}>Edit</Button>
-                    {s.status !== "PENDING" && (
+                    {s.status === "ACTIVE" && (
                       <Button
                         variant="secondary"
-                        loading={toggleStatus.isPending && toggleStatus.variables?.id === s.id}
-                        onClick={() => toggleStatus.mutate(s)}
+                        loading={suspend.isPending && suspend.variables?.id === s.id}
+                        onClick={() => {
+                          if (window.confirm(`Suspend "${s.name}"? It moves to Suspended Societies, where you can reactivate it.`)) {
+                            suspend.mutate(s);
+                          }
+                        }}
                       >
-                        {s.status === "SUSPENDED" ? "Reactivate" : "Suspend"}
+                        Suspend
                       </Button>
                     )}
                   </div>
                 ),
               },
             ]}
-            rows={societiesQuery.data}
+            rows={visibleSocieties}
           />
         )}
       </section>
