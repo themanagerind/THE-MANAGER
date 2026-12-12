@@ -209,7 +209,7 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
                 header: "",
                 render: (d) => (
                   <div className="flex gap-2 justify-end">
-                    {canGenerateBills && d.penalty_enabled && !d.penalty_waived && d.penalty_amount > 0 && (
+                    {canGenerateBills && d.status === "PENDING" && d.penalty_enabled && !d.penalty_waived && d.penalty_amount > 0 && (
                       <Button
                         variant="secondary"
                         loading={waivePenalty.isPending && waivePenalty.variables === d.id}

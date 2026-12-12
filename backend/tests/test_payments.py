@@ -807,6 +807,20 @@ async def test_payment_submission_folds_in_accrued_penalty(
     wallet = (await db_session.execute(select(Wallet).where(Wallet.resident_id == resident.id))).scalar_one()
     assert float(wallet.balance) == 2300.0  # full total credited, not just the base amount
 
+    # The PAID bill keeps showing the penalty that was actually collected
+    # (it used to drop to 0 once the due stopped being PENDING).
+    rows = (await client.get(f"/api/v1/payments/maintenance-dues/by-property/{prop.id}", headers=headers)).json()
+    row = next(d for d in rows if d["id"] == str(due.id))
+    assert row["status"] == "PAID"
+    assert row["penalty_amount"] == 300.0
+    assert row["total_amount"] == 2300.0
+
+    # ...and that collected penalty can't be "waived" after the fact.
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(f"/api/v1/payments/maintenance-dues/{due.id}/waive-penalty", headers=admin_headers)
+    assert resp.status_code == 409
+
 
 async def test_admin_can_waive_penalty_and_stops_further_accrual(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
@@ -989,6 +1003,13 @@ async def test_manual_settlement_folds_in_accrued_penalty(
         )
     ).scalar_one()
     assert float(entry.amount) == 1100.0  # 1000 base + 4 * 25 penalty
+
+    # Dues page shows what was collected, not ₹1000 with a ₹0 penalty.
+    assert resp.json()["penalty_amount"] == 100.0
+    assert resp.json()["total_amount"] == 1100.0
+    listed = (await client.get("/api/v1/payments/maintenance-dues", headers=headers)).json()
+    row = next(d for d in listed if d["id"] == str(due.id))
+    assert (row["status"], row["penalty_amount"], row["total_amount"]) == ("PAID", 100.0, 1100.0)
 
 
 async def test_manual_settlement_rejected_when_property_has_active_resident(

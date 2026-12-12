@@ -9,9 +9,15 @@ from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import enforce_rate_limit
-from app.models.enums import MaintenanceDueStatus, PaymentMethod
+from app.models.accounts import AccountEntry
+from app.models.enums import (
+    EntrySource,
+    MaintenanceDueStatus,
+    PaymentMethod,
+    PaymentStatus,
+)
 from app.models.identity import Property, PropertyResident, User
-from app.models.payments import MaintenanceDue
+from app.models.payments import MaintenanceDue, Payment
 from app.schemas.payment import MaintenanceDueByLocationOut, MaintenanceDueOut
 from app.services import ledger_service
 
@@ -209,11 +215,44 @@ def due_out(due: MaintenanceDue) -> MaintenanceDueOut:
     )
 
 
+async def _paid_penalties(db: AsyncSession, dues: list[MaintenanceDue]) -> dict[uuid.UUID, float]:
+    """Penalty actually collected on PAID dues. compute_penalty returns 0
+    once a due isn't PENDING (the amount was fixed when it was paid), so
+    without this a paid late bill showed e.g. ₹500 when ₹530 was
+    collected. Read from where that fixed amount already lives: the PAID
+    Payment's penalty_amount, or — for a vacant house Admin settled by
+    hand — its VACANT_DUE_SETTLEMENT ledger entry minus the bill amount
+    (system entries can't be edited, only MANUAL ones)."""
+    paid = {d.id: d for d in dues if d.status == MaintenanceDueStatus.PAID}
+    if not paid:
+        return {}
+    penalties: dict[uuid.UUID, float] = {}
+    payment_rows = await db.execute(
+        select(Payment.maintenance_due_id, Payment.penalty_amount).where(
+            Payment.maintenance_due_id.in_(paid.keys()), Payment.status == PaymentStatus.PAID
+        )
+    )
+    for due_id, penalty in payment_rows.all():
+        penalties[due_id] = float(penalty or 0)
+    manual_ids = [due_id for due_id, d in paid.items() if d.manually_settled_at and due_id not in penalties]
+    if manual_ids:
+        entry_rows = await db.execute(
+            select(AccountEntry.related_maintenance_due_id, AccountEntry.amount).where(
+                AccountEntry.related_maintenance_due_id.in_(manual_ids),
+                AccountEntry.source == EntrySource.VACANT_DUE_SETTLEMENT,
+            )
+        )
+        for due_id, collected in entry_rows.all():
+            penalties[due_id] = max(0.0, round(float(collected) - float(paid[due_id].amount), 2))
+    return penalties
+
+
 async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: bool) -> list[MaintenanceDueOut]:
     """due_out for a list, plus the name of the Admin who recorded a
     manual settlement. show_payer=False (Manager, Resident) blanks who
     paid, their mobile and the note — Manager's finance view is
     property-level only (no names), same rule as MaintenanceDueByLocationOut."""
+    paid_penalties = await _paid_penalties(db, dues)
     settled_by_ids = {d.manually_settled_by for d in dues if d.manually_settled_by}
     names: dict[uuid.UUID, str] = {}
     if show_payer and settled_by_ids:
@@ -221,6 +260,9 @@ async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: 
     outs = []
     for due in dues:
         out = due_out(due)
+        if due.id in paid_penalties:
+            out.penalty_amount = paid_penalties[due.id]
+            out.total_amount = float(due.amount) + out.penalty_amount
         if show_payer:
             out.manually_settled_by_name = names.get(due.manually_settled_by) if due.manually_settled_by else None
         else:
@@ -237,6 +279,10 @@ async def waive_penalty(db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UU
     due = await _get_due_or_404(db, society_id, due_id)
     if not due.penalty_enabled:
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Penalty isn't enabled for this due")
+    # A paid bill's penalty was already collected (and is now shown on
+    # the Dues page) — waiving it afterwards would only mislabel it.
+    if due.status != MaintenanceDueStatus.PENDING:
+        raise HTTPException(status.HTTP_409_CONFLICT, "This bill is already paid — its penalty can't be waived now")
     if not due.penalty_waived:
         due.penalty_waived = True
         due.penalty_waived_at = datetime.now(timezone.utc)
