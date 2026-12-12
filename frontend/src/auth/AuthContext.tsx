@@ -3,6 +3,7 @@ import { authApi, isPending, type AccountChoice, type BatchLoginItem, type Login
 import { tokenStorage } from "@/auth/tokenStorage";
 import { attachAutoFlush, type FlushResult } from "@/api/offlineQueue";
 import { queryClient } from "@/queryClient";
+import { refreshPushIfAllowed, removePushForThisPhone } from "@/push/subscribe";
 import type { Role } from "@/types/enums";
 
 export type LoginStep =
@@ -146,6 +147,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             isBootstrapping: false,
           });
           attachAutoFlush(broadcastFlushResult);
+          void refreshPushIfAllowed();
         }
       } catch {
         if (!cancelled) {
@@ -176,6 +178,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isBootstrapping: false,
     });
     attachAutoFlush(broadcastFlushResult);
+    void refreshPushIfAllowed();
   }, []);
 
   const verifyOtp = useCallback(
@@ -249,6 +252,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logout = useCallback(async () => {
+    // While still authenticated: stop this phone getting the account's pushes.
+    await removePushForThisPhone();
     const refreshToken = tokenStorage.getRefreshToken();
     if (refreshToken) {
       try {
@@ -264,6 +269,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const logoutAll = useCallback(async () => {
+    await removePushForThisPhone();
     try {
       await authApi.logoutAll();
     } catch {

@@ -1,4 +1,5 @@
 import { notificationsApi } from "@/api/notifications";
+import { getDeviceId } from "@/lib/device";
 
 /** Web Push's applicationServerKey wants the VAPID public key as raw
  * bytes, not the base64url string env vars carry it as. */
@@ -29,6 +30,40 @@ export async function subscribeToPush(): Promise<boolean> {
       applicationServerKey: urlBase64ToUint8Array(vapidKey),
     }));
 
-  await notificationsApi.subscribePush(subscription.toJSON());
+  // The backend registers this phone for every society account of the
+  // same person that allows it, not just the one logged in now.
+  await notificationsApi.subscribePush(subscription.toJSON(), getDeviceId());
   return true;
+}
+
+/** Re-registers this phone for push after a login, a society switch or an
+ * app start — silently, and only if notifications are already allowed
+ * (the permission itself is asked once, in onboarding). Without this a
+ * phone only ever got pushes for the account it first allowed
+ * notifications in (user-reported, multi-society Managers). */
+export async function refreshPushIfAllowed(): Promise<void> {
+  try {
+    if (!("Notification" in window) || Notification.permission !== "granted") return;
+    await subscribeToPush();
+  } catch {
+    // best-effort — the in-app bell still works without push
+  }
+}
+
+/** On logout: this phone stops getting pushes for the account (and the
+ * person's other society accounts) — user-reported: a logged-out phone
+ * kept receiving them. The browser keeps its permission, so logging in
+ * again re-registers silently. */
+export async function removePushForThisPhone(): Promise<void> {
+  try {
+    if (!("serviceWorker" in navigator) || !("PushManager" in window)) return;
+    const registration = await Promise.race([
+      navigator.serviceWorker.ready,
+      new Promise<null>((resolve) => setTimeout(() => resolve(null), 2000)),
+    ]);
+    const subscription = await registration?.pushManager.getSubscription();
+    if (subscription) await notificationsApi.unsubscribePush(subscription.toJSON());
+  } catch {
+    // best-effort
+  }
 }

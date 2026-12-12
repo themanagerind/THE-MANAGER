@@ -32,7 +32,7 @@ async def subscribe_push(
     Resident-only) — the walk-in "bell" is the first real sender, but the
     table was always meant to be generic (see models/notifications.py)."""
     await notification_service.save_push_subscription(
-        db, current.user_id, json.dumps(body.subscription), body.platform
+        db, current.user_id, json.dumps(body.subscription), body.platform, body.device_id or current.device_id
     )
 
 

@@ -347,3 +347,111 @@ async def test_switch_account_only_to_your_own_mobile(client: AsyncClient, two_s
         json={"otp_session_token": "not-a-token", "user_ids": [str(b["admin_id"])], "device_id": PHONE_1},
     )
     assert batch.status_code == 401
+
+
+# ---- Push on a phone used for several societies (user-requested) ----------
+
+SUB = {"endpoint": "https://fcm.googleapis.com/fcm/send/phone-one", "keys": {"p256dh": "x", "auth": "y"}}
+
+
+async def _active_push_rows(db_session: AsyncSession, mobile: str) -> dict[str, int]:
+    from sqlalchemy import func, select
+
+    from app.models.identity import Society
+    from app.models.notifications import PushSubscription
+
+    rows = (
+        await db_session.execute(
+            select(Society.name, func.count())
+            .select_from(PushSubscription)
+            .join(User, User.id == PushSubscription.user_id)
+            .join(Society, Society.id == User.society_id)
+            .where(User.mobile == mobile, PushSubscription.revoked_at.is_(None))
+            .group_by(Society.name)
+        )
+    ).all()
+    return {name: n for name, n in rows}
+
+
+async def test_phone_gets_push_for_every_society_that_allows_it(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    a, b = two_societies_with_admins["a"], two_societies_with_admins["b"]
+    admin_a = auth_headers(a["admin_id"], a["society_id"], Role.ADMIN, [Role.ADMIN])
+    admin_b = auth_headers(b["admin_id"], b["society_id"], Role.ADMIN, [Role.ADMIN])
+    mobile = "9811100020"
+    await _make_manager(client, a, mobile)
+    await _make_manager(client, b, mobile)
+    body = await _otp_login(client, mobile, PHONE_1)
+    choice_a = next(c for c in body["accounts"] if c["society_name"] == "Society A")
+    pending = (await client.post(
+        "/api/v1/auth/select-account",
+        json={"otp_session_token": body["otp_session_token"], "user_id": choice_a["user_id"], "device_id": PHONE_1},
+    )).json()
+    await _approve(client, admin_a, pending["request_id"])
+    tokens_a = (await _poll(client, pending["poll_token"])).json()["tokens"]
+
+    # Society B hasn't allowed this phone yet: only A is registered.
+    resp = await client.post(
+        "/api/v1/notifications/push-subscriptions", json={"subscription": SUB, "device_id": PHONE_1}, headers=_bearer(tokens_a),
+    )
+    assert resp.status_code == 204
+    assert await _active_push_rows(db_session, mobile) == {"Society A": 1}
+
+    # Once B allows it, registering again (the app does this on every
+    # login / switch / app start) covers B too — without visiting B.
+    accounts = (await client.get("/api/v1/auth/my-accounts", headers=_bearer(tokens_a))).json()
+    target_b = next(c for c in accounts if c["society_name"] == "Society B")
+    pend_b = (await client.post(
+        "/api/v1/auth/switch-account",
+        json={"user_id": target_b["user_id"], "refresh_token": tokens_a["refresh_token"], "device_id": PHONE_1},
+        headers=_bearer(tokens_a),
+    )).json()
+    await _approve(client, admin_b, pend_b["request_id"])
+    await client.post(
+        "/api/v1/notifications/push-subscriptions", json={"subscription": SUB, "device_id": PHONE_1}, headers=_bearer(tokens_a),
+    )
+    assert await _active_push_rows(db_session, mobile) == {"Society A": 1, "Society B": 1}
+
+    # Logout removes this phone from every society account.
+    resp = await client.post(
+        "/api/v1/notifications/push-subscriptions/unsubscribe", json={"subscription": SUB}, headers=_bearer(tokens_a),
+    )
+    assert resp.status_code == 204
+    assert await _active_push_rows(db_session, mobile) == {}
+
+
+async def test_allowing_a_new_phone_stops_push_on_the_old_one(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    a = two_societies_with_admins["a"]
+    admin_a = auth_headers(a["admin_id"], a["society_id"], Role.ADMIN, [Role.ADMIN])
+    mobile = "9811100021"
+    await _make_manager(client, a, mobile)
+    first = await _approved_tokens(client, mobile, PHONE_1, admin_a)
+    await client.post(
+        "/api/v1/notifications/push-subscriptions", json={"subscription": SUB, "device_id": PHONE_1}, headers=_bearer(first),
+    )
+    assert await _active_push_rows(db_session, mobile) == {"Society A": 1}
+    await _approved_tokens(client, mobile, PHONE_2, admin_a)
+    assert await _active_push_rows(db_session, mobile) == {}
+
+
+async def test_push_title_names_the_society_for_multi_society_people(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    from app.services import push_service
+
+    a, b = two_societies_with_admins["a"], two_societies_with_admins["b"]
+    mobile = "9811100022"
+    from sqlalchemy import select
+
+    await _make_manager(client, a, mobile)
+    manager_a = (await db_session.execute(
+        select(User.id).where(User.mobile == mobile, User.society_id == a["society_id"])
+    )).scalar_one()
+    single = await push_service.with_society_label(db_session, manager_a, {"title": "Hello"})
+    assert single["title"] == "Hello"  # one society only: no label
+    await _make_manager(client, b, mobile)
+    labelled = await push_service.with_society_label(db_session, manager_a, {"title": "New complaint assigned", "body": "x"})
+    assert labelled == {"title": "[Society A] New complaint assigned", "body": "x"}

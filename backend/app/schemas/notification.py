@@ -5,7 +5,7 @@ server-side by notification_service.generate_overdue_notifications
 import uuid
 from datetime import datetime
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import NotificationType, SubscriptionPlatform, WalkInRequestStatus
 
@@ -41,3 +41,5 @@ class PushSubscribeIn(BaseModel):
 
     subscription: dict
     platform: SubscriptionPlatform = SubscriptionPlatform.WEB
+    # This phone's app device id (optional; older clients don't send it).
+    device_id: str | None = Field(default=None, max_length=64)

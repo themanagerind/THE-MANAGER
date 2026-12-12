@@ -14,8 +14,16 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.background import spawn_background
 from app.core.db import AsyncSessionLocal
-from app.models.enums import MaintenanceDueStatus, NotificationType, SubscriptionPlatform
-from app.models.identity import PropertyResident
+from app.core.security import device_is_approved
+from app.models.enums import (
+    MaintenanceDueStatus,
+    NotificationType,
+    Role,
+    SocietyStatus,
+    SubscriptionPlatform,
+    UserStatus,
+)
+from app.models.identity import PropertyResident, Society, User, UserRole
 from app.models.notifications import PushSubscription, ResidentNotification
 from app.models.payments import MaintenanceDue
 from app.services import push_service
@@ -203,13 +211,45 @@ async def notify_expense_bill_decided(
     spawn_background(_push_notification(manager_id, "EXPENSE_BILL_DECIDED", title, message))
 
 
+async def _same_person_accounts(db: AsyncSession, user_id: uuid.UUID) -> list[User]:
+    """The caller's own account plus every other active society account on
+    the same mobile (same verified person, user-requested multi-society
+    push). The Platform Owner account only ever covers itself."""
+    me = (await db.execute(select(User).where(User.id == user_id))).scalar_one()
+    if me.society_id is None:
+        return [me]
+    return list(
+        (
+            await db.execute(
+                select(User)
+                .join(Society, Society.id == User.society_id)
+                .where(User.mobile == me.mobile, User.status == UserStatus.ACTIVE, Society.status == SocietyStatus.ACTIVE)
+            )
+        ).scalars().all()
+    )
+
+
+async def _phone_allowed_for(db: AsyncSession, user: User, device_id: str | None) -> bool:
+    """A Manager account only gets this phone's pushes once the society
+    has allowed this phone (same rule as logging in there)."""
+    roles = (
+        await db.execute(select(UserRole.role).where(UserRole.user_id == user.id, UserRole.revoked_at.is_(None)))
+    ).scalars().all()
+    if Role.MANAGER not in roles:
+        return True
+    return bool(device_id) and await device_is_approved(db, user.id, device_id)
+
+
 async def save_push_subscription(
-    db: AsyncSession, user_id: uuid.UUID, subscription_data: str, platform: SubscriptionPlatform
-) -> PushSubscription:
-    """Idempotent — re-subscribing the same device (e.g. after the
-    browser silently refreshed its push endpoint, or the Resident just
-    un-revoked by granting permission again) un-revokes the existing row
-    instead of erroring on ux_push_subscriptions_active.
+    db: AsyncSession, user_id: uuid.UUID, subscription_data: str, platform: SubscriptionPlatform,
+    device_id: str | None = None,
+) -> int:
+    """Registers this phone for push on the caller's account AND on every
+    other society account of the same person that allows this phone, so a
+    Manager running several societies gets every society's pushes, not
+    just the first one they enabled notifications in (user-requested).
+    Idempotent per account (re-subscribing un-revokes the existing row).
+    Returns how many accounts are now registered.
 
     Security fix (audit finding): reject anything whose endpoint isn't a
     known browser push vendor BEFORE storing it — send_push_to_user later
@@ -223,36 +263,44 @@ async def save_push_subscription(
     if not push_service.is_allowed_push_endpoint(endpoint):
         raise HTTPException(status.HTTP_400_BAD_REQUEST, "Unrecognized push subscription endpoint")
 
-    existing = (
-        await db.execute(
-            select(PushSubscription).where(
-                PushSubscription.user_id == user_id,
-                PushSubscription.subscription_data == subscription_data,
+    registered = 0
+    for account in await _same_person_accounts(db, user_id):
+        if account.id != user_id and not await _phone_allowed_for(db, account, device_id):
+            continue
+        existing = (
+            await db.execute(
+                select(PushSubscription).where(
+                    PushSubscription.user_id == account.id,
+                    PushSubscription.subscription_data == subscription_data,
+                )
             )
-        )
-    ).scalar_one_or_none()
-    if existing is not None:
-        existing.revoked_at = None
-        await db.commit()
-        await db.refresh(existing)
-        return existing
-
-    subscription = PushSubscription(
-        user_id=user_id, subscription_data=subscription_data, platform=platform,
-        created_at=datetime.now(timezone.utc),
-    )
-    db.add(subscription)
+        ).scalar_one_or_none()
+        if existing is not None:
+            existing.revoked_at = None
+            existing.device_id = device_id or existing.device_id
+        else:
+            db.add(
+                PushSubscription(
+                    user_id=account.id, subscription_data=subscription_data, platform=platform,
+                    device_id=device_id, created_at=datetime.now(timezone.utc),
+                )
+            )
+        registered += 1
     await db.commit()
-    await db.refresh(subscription)
-    return subscription
+    return registered
 
 
 async def revoke_push_subscription(db: AsyncSession, user_id: uuid.UUID, subscription_data: str) -> None:
+    """This phone stops getting pushes for the caller's account and every
+    other account of the same person (used on logout — user-requested: a
+    logged-out phone must not keep receiving the account's pushes)."""
+    ids = [a.id for a in await _same_person_accounts(db, user_id)]
     await db.execute(
         update(PushSubscription)
         .where(
-            PushSubscription.user_id == user_id,
+            PushSubscription.user_id.in_(ids),
             PushSubscription.subscription_data == subscription_data,
+            PushSubscription.revoked_at.is_(None),
         )
         .values(revoked_at=datetime.now(timezone.utc))
     )

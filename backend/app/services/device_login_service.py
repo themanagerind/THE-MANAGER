@@ -15,7 +15,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from jose import JWTError, jwt
-from sqlalchemy import select, update
+from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.background import spawn_background
@@ -24,7 +24,7 @@ from app.core.rate_limit import enforce_rate_limit
 from app.models.devices import StaffDeviceLogin
 from app.models.enums import NotificationType, Role, UserStatus
 from app.models.identity import Society, User, UserRole
-from app.models.notifications import ResidentNotification
+from app.models.notifications import PushSubscription, ResidentNotification
 from app.schemas.device_login import LoginPendingOut
 from app.services import notification_service, token_service
 
@@ -209,6 +209,16 @@ async def decide(
         )
         row.status = "APPROVED"
         await token_service.revoke_all_for_user(row.user_id)
+        # The signed-out phones stop getting this account's pushes too; the
+        # newly allowed phone registers itself again when it logs in.
+        await db.execute(
+            update(PushSubscription)
+            .where(
+                PushSubscription.user_id == row.user_id, PushSubscription.revoked_at.is_(None),
+                or_(PushSubscription.device_id.is_(None), PushSubscription.device_id != row.device_id),
+            )
+            .values(revoked_at=now)
+        )
     else:
         row.status = "DENIED"
     await db.commit()
@@ -295,6 +305,11 @@ async def sign_out_everywhere(db: AsyncSession, society_id: uuid.UUID, user_id: 
         .values(status="REVOKED", revoked_at=_now())
     )
     await token_service.revoke_all_for_user(user_id)
+    await db.execute(
+        update(PushSubscription)
+        .where(PushSubscription.user_id == user_id, PushSubscription.revoked_at.is_(None))
+        .values(revoked_at=_now())
+    )
     await db.commit()
     return result.rowcount or 0
 
