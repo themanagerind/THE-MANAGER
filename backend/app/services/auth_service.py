@@ -24,6 +24,7 @@ from app.models.enums import Role, SocietyStatus, UserStatus
 from app.models.identity import Society, User, UserRole
 from app.schemas.auth import (
     AccountChoice,
+    BatchLoginItem,
     LoginRequestStatusOut,
     OTPVerifyOut,
     TokenOut,
@@ -324,3 +325,104 @@ async def logout(
         await token_service.revoke_all_for_user(user_id)
     ttl_seconds = int((access_exp - datetime.now(timezone.utc)).total_seconds())
     await revoke_access_token(access_jti, ttl_seconds)
+
+
+
+async def _account_choice(
+    db: AsyncSession, u: User, device_id: str | None, society_name: str | None, is_current: bool = False,
+) -> AccountChoice:
+    roles = await _active_roles_for(db, u.id)
+    needs = device_login_service.needs_device_approval(roles) and await device_login_service.requires_approval(
+        db, u, device_id
+    )
+    return AccountChoice(
+        user_id=u.id, society_id=u.society_id, society_name=society_name, full_name=u.full_name,
+        roles=roles, needs_approval=needs, is_current=is_current,
+    )
+
+
+async def _same_mobile_society_accounts(db: AsyncSession, mobile: str) -> list[tuple[User, str]]:
+    """Active society accounts on this mobile in active societies. The
+    Platform Owner account is left out: it is never switched into without
+    a fresh OTP."""
+    rows = (
+        await db.execute(
+            select(User, Society.name)
+            .join(Society, User.society_id == Society.id)
+            .where(User.mobile == mobile, User.status == UserStatus.ACTIVE, Society.status == SocietyStatus.ACTIVE)
+            .order_by(Society.name)
+        )
+    ).all()
+    return [(u, name) for u, name in rows]
+
+
+async def my_accounts(db: AsyncSession, current: CurrentUser, device_id: str | None) -> list[AccountChoice]:
+    """Every society account on the logged-in mobile, for the "Switch
+    society" menu (user-requested)."""
+    me = (await db.execute(select(User).where(User.id == current.user_id))).scalar_one()
+    if me.society_id is None:
+        return []
+    out = []
+    for u, name in await _same_mobile_society_accounts(db, me.mobile):
+        out.append(await _account_choice(db, u, device_id or current.device_id, name, is_current=u.id == me.id))
+    return out
+
+
+async def switch_account(
+    db: AsyncSession, current: CurrentUser, user_id: uuid.UUID, refresh_token: str,
+    device_id: str | None, device_label: str | None,
+) -> TokenOut | LoginPendingOut:
+    """"Switch society" without a new OTP: only to another active society
+    account on the SAME mobile. A Manager account still needs this phone
+    allowed there — otherwise a request goes to that society and the
+    current session stays as it is. On success the current session's
+    refresh token is revoked (it is replaced, like a role switch)."""
+    if user_id == current.user_id:
+        raise HTTPException(status.HTTP_409_CONFLICT, "You're already in this account")
+    payload = decode_token(refresh_token)
+    if payload.get("type") != "refresh" or uuid.UUID(payload["sub"]) != current.user_id or not payload.get("jti"):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token does not belong to this account")
+    me = (await db.execute(select(User).where(User.id == current.user_id))).scalar_one()
+    target = next((u for u, _ in await _same_mobile_society_accounts(db, me.mobile) if u.id == user_id), None)
+    if target is None or me.society_id is None:
+        raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account on your mobile number")
+    if not await token_service.is_jti_valid(current.user_id, payload["jti"]):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Refresh token has been revoked or already used — please log in again")
+    result = await _login(db, target, device_id or current.device_id, device_label)
+    if isinstance(result, TokenOut):
+        await token_service.revoke_jti(current.user_id, payload["jti"])
+        ttl_seconds = int((current.access_exp - datetime.now(timezone.utc)).total_seconds())
+        await revoke_access_token(current.access_jti, ttl_seconds)
+    return result
+
+
+async def request_all(
+    db: AsyncSession, otp_session_token: str, user_ids: list[uuid.UUID],
+    device_id: str | None, device_label: str | None,
+) -> list[BatchLoginItem]:
+    """"Ask approval for all" (user-requested): one request per chosen
+    Manager account on this mobile; accounts this phone is already allowed
+    on come back READY."""
+    mobile = decode_otp_session_token(otp_session_token)
+    if not device_id:
+        raise HTTPException(422, "Please refresh or update the app to log in as Manager")
+    accounts = {u.id: (u, name) for u, name in await _same_mobile_society_accounts(db, mobile)}
+    items = []
+    for uid in dict.fromkeys(user_ids):
+        if uid not in accounts:
+            raise HTTPException(status.HTTP_404_NOT_FOUND, "No such account on your mobile number")
+        user, name = accounts[uid]
+        roles = await _active_roles_for(db, uid)
+        if not device_login_service.needs_device_approval(roles) or not await device_login_service.requires_approval(
+            db, user, device_id
+        ):
+            items.append(BatchLoginItem(user_id=uid, society_name=name, status="READY"))
+            continue
+        pending = await device_login_service.create_request(db, user, device_id, _device_label(device_label))
+        items.append(
+            BatchLoginItem(
+                user_id=uid, society_name=name, status="PENDING", poll_token=pending.poll_token,
+                expires_at=pending.expires_at.isoformat(),
+            )
+        )
+    return items

@@ -2,7 +2,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request, status
+from fastapi import APIRouter, Depends, HTTPException, Query, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -17,6 +17,9 @@ from app.core.security import (
 )
 from app.models.identity import User
 from app.schemas.auth import (
+    AccountChoice,
+    BatchLoginItem,
+    BatchLoginRequestIn,
     CurrentUserOut,
     LoginRequestStatusOut,
     OTPRequestIn,
@@ -25,6 +28,7 @@ from app.schemas.auth import (
     OTPVerifyOut,
     RefreshTokenIn,
     SelectAccountIn,
+    SwitchAccountIn,
     SwitchRoleIn,
     TokenOut,
 )
@@ -69,6 +73,39 @@ async def select_account_endpoint(
     a pending login request to poll (user-requested)."""
     return await auth_service.select_account(
         db, body.otp_session_token, body.user_id, body.device_id, body.device_label
+    )
+
+
+@router.post("/login-requests/batch", response_model=list[BatchLoginItem])
+async def batch_login_request_endpoint(
+    body: BatchLoginRequestIn, db: Annotated[AsyncSession, Depends(get_db)]
+) -> list[BatchLoginItem]:
+    """"Ask approval for all" — one request per chosen society account on
+    the OTP-verified mobile (user-requested). Poll each poll_token."""
+    return await auth_service.request_all(db, body.otp_session_token, body.user_ids, body.device_id, body.device_label)
+
+
+@router.get("/my-accounts", response_model=list[AccountChoice])
+async def my_accounts_endpoint(
+    current: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+    device_id: str | None = Query(default=None, max_length=64),
+) -> list[AccountChoice]:
+    """Every society account on this mobile, for the "Switch society" menu."""
+    return await auth_service.my_accounts(db, current, device_id)
+
+
+@router.post("/switch-account", response_model=TokenOut | LoginPendingOut)
+async def switch_account_endpoint(
+    body: SwitchAccountIn,
+    current: Annotated[CurrentUser, Depends(get_current_user)],
+    db: Annotated[AsyncSession, Depends(get_db)],
+) -> TokenOut | LoginPendingOut:
+    """Move to another society account on the same mobile without an OTP.
+    A Manager account needs this phone allowed there first (else a pending
+    request comes back and the current session is kept)."""
+    return await auth_service.switch_account(
+        db, current, body.user_id, body.refresh_token, body.device_id, body.device_label
     )
 
 

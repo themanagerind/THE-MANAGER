@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { authApi, isPending, type AccountChoice, type LoginPendingOut, type TokenOut } from "@/api/auth";
+import { authApi, isPending, type AccountChoice, type BatchLoginItem, type LoginPendingOut, type TokenOut } from "@/api/auth";
 import { tokenStorage } from "@/auth/tokenStorage";
 import { attachAutoFlush, type FlushResult } from "@/api/offlineQueue";
 import { queryClient } from "@/queryClient";
@@ -44,6 +44,10 @@ interface AuthContextValue extends AuthState {
   selectAccount: (userId: string) => Promise<LoginStep>;
   /** Finish a login whose tokens arrived after the Admin allowed the phone. */
   completeLogin: (tokens: TokenOut) => Promise<void>;
+  /** "Ask approval for all" — one request per chosen society account. */
+  requestAllApprovals: (userIds: string[]) => Promise<BatchLoginItem[]>;
+  /** "Switch society" — another account on the same mobile, no OTP. */
+  switchAccount: (userId: string) => Promise<LoginStep>;
   switchRole: (role: Role) => Promise<void>;
   logout: () => Promise<void>;
   /** User-requested "logout from all devices" — revokes every refresh
@@ -202,6 +206,27 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [pendingOtpSessionToken, setPendingOtpSessionToken, completeLogin]
   );
 
+  const requestAllApprovals = useCallback(
+    async (userIds: string[]) => {
+      if (!pendingOtpSessionToken) throw new Error("No pending OTP session");
+      const { data } = await authApi.requestAllApprovals(pendingOtpSessionToken, userIds);
+      return data;
+    },
+    [pendingOtpSessionToken]
+  );
+
+  const switchAccount = useCallback(
+    async (userId: string): Promise<LoginStep> => {
+      const refreshToken = tokenStorage.getRefreshToken();
+      if (!refreshToken) throw new Error("No refresh token — please log in again");
+      const { data } = await authApi.switchAccount(userId, refreshToken);
+      if (isPending(data)) return { kind: "pending", pending: data };
+      await completeLogin(data);
+      return { kind: "done" };
+    },
+    [completeLogin]
+  );
+
   const switchRole = useCallback(async (role: Role) => {
     const refreshToken = tokenStorage.getRefreshToken();
     if (!refreshToken) throw new Error("No refresh token — please log in again");
@@ -259,10 +284,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      ...state, requestOtp, verifyOtp, selectAccount, completeLogin, switchRole, logout, logoutAll, onAccountDeleted,
+      ...state, requestOtp, verifyOtp, selectAccount, completeLogin, requestAllApprovals, switchAccount, switchRole, logout, logoutAll, onAccountDeleted,
       refreshAvailableRoles,
     }),
-    [state, requestOtp, verifyOtp, selectAccount, completeLogin, switchRole, logout, logoutAll, onAccountDeleted, refreshAvailableRoles]
+    [state, requestOtp, verifyOtp, selectAccount, completeLogin, requestAllApprovals, switchAccount, switchRole, logout, logoutAll, onAccountDeleted, refreshAvailableRoles]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

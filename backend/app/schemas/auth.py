@@ -52,6 +52,8 @@ class AccountChoice(BaseModel):
     # True for a Manager account whose login on this phone still needs the
     # Admin/Sub-admin to Allow it.
     needs_approval: bool = False
+    # GET /auth/my-accounts only: the account this session is logged into.
+    is_current: bool = False
 
 
 class TokenOut(BaseModel):
@@ -110,4 +112,28 @@ class SwitchRoleIn(BaseModel):
 
 
 class RefreshTokenIn(BaseModel):
+    refresh_token: str
+
+
+class BatchLoginRequestIn(DeviceFields):
+    """"Ask approval for all": one OTP, one request per society (user-requested)."""
+
+    otp_session_token: str
+    user_ids: list[uuid.UUID] = Field(min_length=1, max_length=20)
+
+
+class BatchLoginItem(BaseModel):
+    user_id: uuid.UUID
+    society_name: str | None
+    # READY = this phone is already allowed there (log straight in);
+    # PENDING = a request went to that society's Admin/Sub-admins.
+    status: str
+    poll_token: str | None = None
+    expires_at: str | None = None
+
+
+class SwitchAccountIn(DeviceFields):
+    """Move to another account on the same mobile without a new OTP."""
+
+    user_id: uuid.UUID
     refresh_token: str
