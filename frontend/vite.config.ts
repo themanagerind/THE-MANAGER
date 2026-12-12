@@ -19,8 +19,8 @@ export default defineConfig({
       registerType: "autoUpdate",
       includeAssets: ["favicon.png", "apple-touch-icon.png", "logo.png"],
       manifest: {
-        name: "Housing Society Manager",
-        short_name: "Society",
+        name: "THE MANAGER",
+        short_name: "THE MANAGER",
         description: "Manage your housing society — dues, complaints, visitors, notices.",
         theme_color: "#0A1F44",
         background_color: "#FFFFFF",

@@ -8,6 +8,7 @@ import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
 import { Input } from "@/components/Input";
+import { todayLocalIso } from "@/lib/dates";
 import { PropertySelector } from "@/components/PropertySelector";
 
 export function ResidentAmenities() {
@@ -82,7 +83,8 @@ function BookingModal({
   onClose: () => void;
   onSuccess: () => void;
 }) {
-  const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
+  const today = todayLocalIso();
+  const [date, setDate] = useState(today);
   const [startTime, setStartTime] = useState("10:00");
   const [endTime, setEndTime] = useState("11:00");
   const [error, setError] = useState<string | null>(null);
@@ -121,7 +123,7 @@ function BookingModal({
             <PropertySelector properties={properties} activePropertyId={activePropertyId} onChange={onPropertyChange} />
           </div>
         )}
-        <Input label="Date" type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+        <Input label="Date" type="date" min={today} value={date} onChange={(e) => setDate(e.target.value)} />
         <div className="grid grid-cols-2 gap-3">
           <Input label="Start time" type="time" value={startTime} onChange={(e) => setStartTime(e.target.value)} />
           <Input label="End time" type="time" value={endTime} onChange={(e) => setEndTime(e.target.value)} error={!validRange ? "Must be after start time" : undefined} />

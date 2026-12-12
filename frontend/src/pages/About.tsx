@@ -12,7 +12,7 @@ export function About() {
     <div className="min-h-screen bg-paper px-4 py-10">
       <div className="w-full max-w-lg mx-auto space-y-6">
         <div className="flex flex-col items-center mb-4">
-          <img src="/logo.png" alt="Housing Society Manager" className="w-20 h-20 rounded-full mb-3" />
+          <img src="/logo.png" alt="THE MANAGER" className="w-20 h-20 rounded-full mb-3" />
           <h1 className="text-2xl font-bold text-navy tracking-wide">THE MANAGER</h1>
           <p className="mt-2 text-navy text-xs font-bold uppercase tracking-wide">
             Make Your Life Easy

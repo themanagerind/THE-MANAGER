@@ -28,6 +28,7 @@ os.environ.setdefault("ECOM_STORE_API_KEY", "test-store-api-key-for-pytest-only"
 from app.core.db import Base  # noqa: E402
 from app.main import app  # noqa: E402
 from app.core.redis_client import get_redis  # noqa: E402
+from app.core import clock
 
 
 @pytest_asyncio.fixture(scope="session")
@@ -57,6 +58,16 @@ async def db_session(_engine) -> AsyncSession:
     session_factory = async_sessionmaker(bind=_engine, expire_on_commit=False)
     async with session_factory() as session:
         yield session
+
+
+@pytest.fixture(autouse=True)
+def _server_local_today(monkeypatch):
+    """Tests build dates from date.today() (the machine's clock). Pin the
+    app's IST "now" to that same clock so a run between 18:30 and 00:00
+    UTC (already tomorrow in IST) doesn't reject "today" as a past date."""
+    from datetime import datetime
+
+    monkeypatch.setattr(clock, "now_ist", lambda: datetime.now().replace(tzinfo=clock.IST))  # noqa: DTZ005 — the machine clock, on purpose
 
 
 @pytest_asyncio.fixture(autouse=True)

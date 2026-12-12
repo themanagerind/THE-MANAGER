@@ -1,7 +1,7 @@
 """Duplicate/concurrent request tests — priority #4 per Section 42."""
 import asyncio
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from datetime import time as time_cls
 
 import pytest
@@ -232,7 +232,7 @@ async def test_concurrent_decide_booking_never_double_approves_overlapping_slots
     resp = await client.post(
         "/api/v1/amenities/bookings",
         json={
-            "amenity_id": amenity_id, "property_id": str(properties[0].id), "booking_date": "2026-10-01",
+            "amenity_id": amenity_id, "property_id": str(properties[0].id), "booking_date": (date.today() + timedelta(days=2)).isoformat(),
             "start_time": "10:00:00", "end_time": "11:00:00", "idempotency_key": str(uuid.uuid4()),
         },
         headers=resident0_headers,
@@ -248,7 +248,7 @@ async def test_concurrent_decide_booking_never_double_approves_overlapping_slots
     from app.models.operations import AmenityBooking as _AmenityBooking
     other = _AmenityBooking(
         society_id=society_id, amenity_id=uuid.UUID(amenity_id), property_id=properties[1].id,
-        resident_id=residents[1].id, booking_date=date(2026, 10, 1),
+        resident_id=residents[1].id, booking_date=date.today() + timedelta(days=2),
         start_time=time_cls(10, 30), end_time=time_cls(11, 30), status="PENDING",
         idempotency_key=uuid.uuid4(),
     )
