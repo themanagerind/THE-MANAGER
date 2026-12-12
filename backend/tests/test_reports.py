@@ -231,3 +231,42 @@ async def test_rateable_complaints_scoped_for_subadmin(
     assert resp.status_code == 200
     body = resp.json()
     assert [c["complaint_id"] for c in body] == [str(complaint_a.id)]
+
+
+async def test_collected_includes_penalty_with_its_own_figure(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: "Collected" includes the late-payment penalty that
+    was actually paid, with penalty_collected for the "Includes ₹X
+    penalty" note; the collection rate stays on bill amounts (≤ 100%)."""
+    from app.models.enums import PaymentMethod, PaymentStatus
+    from app.models.payments import Payment
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    wing = SocietyLocation(society_id=society_id, name="Wing P", location_type=LocationType.WING)
+    db_session.add(wing)
+    await db_session.flush()
+    prop, resident = await _seed_property_with_resident(db_session, society_id, wing, "301")
+    now = datetime.now(timezone.utc)
+    due = MaintenanceDue(
+        society_id=society_id, property_id=prop.id, amount=1000.0, due_date=date.today() - timedelta(days=3),
+        status=MaintenanceDueStatus.PAID, billing_month=date.today().replace(day=1), generated_at=now, updated_at=now,
+        penalty_enabled=True, penalty_per_day=10.0,
+    )
+    db_session.add(due)
+    await db_session.flush()
+    db_session.add(Payment(
+        society_id=society_id, maintenance_due_id=due.id, property_id=prop.id, resident_id=resident.id,
+        payment_method=PaymentMethod.MANUAL_UPI, amount=1030.0, penalty_amount=30.0,
+        status=PaymentStatus.PAID, idempotency_key=str(uuid.uuid4()), paid_marked_at=now,
+    ))
+    await db_session.commit()
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    for url in ("/api/v1/reports/maintenance-summary", "/api/v1/reports/society/maintenance-summary"):
+        body = (await client.get(url, headers=headers)).json()
+        assert body["total_billed"] == 1000.0
+        assert body["total_collected"] == 1030.0
+        assert body["penalty_collected"] == 30.0
+        assert body["collection_rate_percent"] == 100.0

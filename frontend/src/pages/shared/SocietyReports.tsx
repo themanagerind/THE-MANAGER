@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import {
+  collectedPenaltyNote,
   reportsApi,
   type OutstandingHouseOut,
   type ResidentReportSettings,
@@ -23,11 +24,12 @@ function monthLabel(month: string): string {
   return new Date(y, m - 1, 1).toLocaleDateString("en-IN", { month: "long", year: "numeric" });
 }
 
-function Tile({ label, value }: { label: string; value: string | number }) {
+function Tile({ label, value, note }: { label: string; value: string | number; note?: string }) {
   return (
     <div className="border border-line rounded p-4 bg-white">
       <p className="text-2xl font-semibold text-navy">{value}</p>
       <p className="text-sm text-navy-muted mt-1">{label}</p>
+      {note && <p className="text-xs text-navy-muted mt-0.5">{note}</p>}
     </div>
   );
 }
@@ -90,7 +92,7 @@ function SocietyMaintenanceSummary({ allowPdf }: { allowPdf: boolean }) {
       {q.data && (
         <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
           <Tile label="Total billed" value={rupees(q.data.total_billed)} />
-          <Tile label="Collected" value={rupees(q.data.total_collected)} />
+          <Tile label="Collected" value={rupees(q.data.total_collected)} note={collectedPenaltyNote(q.data)} />
           <Tile label="Pending" value={rupees(q.data.total_pending)} />
           <Tile label="Overdue (with penalty)" value={`${rupees(q.data.total_overdue_amount)} (${q.data.overdue_count})`} />
           <Tile label="Collection rate" value={`${q.data.collection_rate_percent}%`} />

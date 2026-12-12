@@ -16,7 +16,7 @@ from app.schemas.report import (
     MaintenanceSummaryOut,
     SocietyPeopleOverviewOut,
 )
-from app.services.maintenance_service import compute_penalty
+from app.services.maintenance_service import compute_penalty, paid_penalties
 from app.services.scope_service import subadmin_has_scope_over_property
 
 
@@ -33,10 +33,12 @@ async def _resident_property_ids(db: AsyncSession, society_id: uuid.UUID, reside
     return set(rows)
 
 
-def _summarize_dues(dues: list[MaintenanceDue]) -> MaintenanceSummaryOut:
+async def _summarize_dues(db: AsyncSession, dues: list[MaintenanceDue]) -> MaintenanceSummaryOut:
     today = date.today()
     total_billed = sum(float(d.amount) for d in dues)
-    total_collected = sum(float(d.amount) for d in dues if d.status == MaintenanceDueStatus.PAID)
+    base_collected = sum(float(d.amount) for d in dues if d.status == MaintenanceDueStatus.PAID)
+    penalty_collected = sum((await paid_penalties(db, dues)).values())
+    total_collected = base_collected + penalty_collected
     pending_dues = [d for d in dues if d.status == MaintenanceDueStatus.PENDING]
     total_pending = sum(float(d.amount) for d in pending_dues)
     overdue_dues = [d for d in pending_dues if d.due_date < today]
@@ -46,10 +48,11 @@ def _summarize_dues(dues: list[MaintenanceDue]) -> MaintenanceSummaryOut:
         properties_count=len({d.property_id for d in dues}),
         total_billed=round(total_billed, 2),
         total_collected=round(total_collected, 2),
+        penalty_collected=round(penalty_collected, 2),
         total_pending=round(total_pending, 2),
         overdue_count=len(overdue_dues),
         total_overdue_amount=round(total_overdue_amount, 2),
-        collection_rate_percent=round(total_collected / total_billed * 100, 1) if total_billed else 0.0,
+        collection_rate_percent=round(base_collected / total_billed * 100, 1) if total_billed else 0.0,
     )
 
 
@@ -74,7 +77,7 @@ async def maintenance_summary(
         property_ids = await _resident_property_ids(db, society_id, user_id)
         dues = [d for d in dues if d.property_id in property_ids]
 
-    return _summarize_dues(dues)
+    return await _summarize_dues(db, dues)
 
 
 async def platform_maintenance_summary(db: AsyncSession, society_id: uuid.UUID) -> MaintenanceSummaryOut:
@@ -85,7 +88,7 @@ async def platform_maintenance_summary(db: AsyncSession, society_id: uuid.UUID) 
     dues = (
         await db.execute(select(MaintenanceDue).where(MaintenanceDue.society_id == society_id))
     ).scalars().all()
-    return _summarize_dues(dues)
+    return await _summarize_dues(db, dues)
 
 
 async def society_people_overview(db: AsyncSession, society_id: uuid.UUID) -> SocietyPeopleOverviewOut:

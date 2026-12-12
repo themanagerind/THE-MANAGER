@@ -215,7 +215,7 @@ def due_out(due: MaintenanceDue) -> MaintenanceDueOut:
     )
 
 
-async def _paid_penalties(db: AsyncSession, dues: list[MaintenanceDue]) -> dict[uuid.UUID, float]:
+async def paid_penalties(db: AsyncSession, dues: list[MaintenanceDue]) -> dict[uuid.UUID, float]:
     """Penalty actually collected on PAID dues. compute_penalty returns 0
     once a due isn't PENDING (the amount was fixed when it was paid), so
     without this a paid late bill showed e.g. ₹500 when ₹530 was
@@ -252,7 +252,7 @@ async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: 
     manual settlement. show_payer=False (Manager, Resident) blanks who
     paid, their mobile and the note — Manager's finance view is
     property-level only (no names), same rule as MaintenanceDueByLocationOut."""
-    paid_penalties = await _paid_penalties(db, dues)
+    collected_penalties = await paid_penalties(db, dues)
     settled_by_ids = {d.manually_settled_by for d in dues if d.manually_settled_by}
     names: dict[uuid.UUID, str] = {}
     if show_payer and settled_by_ids:
@@ -260,8 +260,8 @@ async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: 
     outs = []
     for due in dues:
         out = due_out(due)
-        if due.id in paid_penalties:
-            out.penalty_amount = paid_penalties[due.id]
+        if due.id in collected_penalties:
+            out.penalty_amount = collected_penalties[due.id]
             out.total_amount = float(due.amount) + out.penalty_amount
         if show_payer:
             out.manually_settled_by_name = names.get(due.manually_settled_by) if due.manually_settled_by else None

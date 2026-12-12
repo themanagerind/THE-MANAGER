@@ -99,7 +99,10 @@ async def _section(db: AsyncSession, society_id: uuid.UUID, report: str, month: 
             _table(
                 ["Total billed", "Collected", "Pending", "Overdue (with penalty)", "Collection rate", "Houses"],
                 [[
-                    _rs(s.total_billed), _rs(s.total_collected), _rs(s.total_pending),
+                    _rs(s.total_billed),
+                    _rs(s.total_collected)
+                    + (f" (incl. {_rs(s.penalty_collected)} penalty)" if s.penalty_collected > 0 else ""),
+                    _rs(s.total_pending),
                     f"{_rs(s.total_overdue_amount)} ({s.overdue_count})", f"{s.collection_rate_percent}%",
                     str(s.properties_count),
                 ]],
