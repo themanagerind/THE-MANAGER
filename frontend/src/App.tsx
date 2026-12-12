@@ -1,5 +1,6 @@
 import { Navigate, Route, Routes } from "react-router-dom";
 import { useAuth } from "@/auth/AuthContext";
+import { MySocieties } from "@/pages/MySocieties";
 import { ProtectedRoute } from "@/routes/ProtectedRoute";
 import { AppShell } from "@/layouts/AppShell";
 import { Login } from "@/pages/Login";
@@ -81,6 +82,7 @@ export function App() {
         <Route element={<AppShell />}>
           <Route path="/" element={<RoleHomeRedirect />} />
           <Route path="/profile" element={<Profile />} />
+          <Route path="/my-societies" element={<MySocieties />} />
 
           <Route element={<ProtectedRoute allow={["PLATFORM_OWNER"]} />}>
             <Route path="/platform/societies" element={<PlatformSocieties />} />

@@ -19,8 +19,13 @@ export interface AccountChoice {
   /** A Manager account whose login on this phone still needs the
    * Admin/Sub-admin to Allow it. */
   needs_approval?: boolean;
-  /** GET /auth/my-accounts only: the account this session is in. */
+  /** GET /auth/my-accounts only: the account this session is in, and
+   * counts of what's waiting there (null for a society that hasn't
+   * allowed this phone yet). */
   is_current?: boolean;
+  unread_count?: number | null;
+  open_complaints?: number | null;
+  open_todos?: number | null;
 }
 
 /** One society's answer to "Ask approval for all" (user-requested). */

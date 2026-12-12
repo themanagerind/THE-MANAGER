@@ -6,9 +6,10 @@ import uuid
 from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
-from sqlalchemy import or_, select
+from sqlalchemy import func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.clock import today_ist
 from app.core.security import (
     DEVICE_SIGNED_OUT,
     CurrentUser,
@@ -20,8 +21,16 @@ from app.core.security import (
     device_is_approved,
     revoke_access_token,
 )
-from app.models.enums import Role, SocietyStatus, UserStatus
+from app.models.enums import (
+    ComplaintStatus,
+    Role,
+    SocietyStatus,
+    TodoStatus,
+    UserStatus,
+)
 from app.models.identity import Society, User, UserRole
+from app.models.notifications import ResidentNotification
+from app.models.operations import Complaint, ManagerTodo
 from app.schemas.auth import (
     AccountChoice,
     BatchLoginItem,
@@ -364,8 +373,41 @@ async def my_accounts(db: AsyncSession, current: CurrentUser, device_id: str | N
         return []
     out = []
     for u, name in await _same_mobile_society_accounts(db, me.mobile):
-        out.append(await _account_choice(db, u, device_id or current.device_id, name, is_current=u.id == me.id))
+        choice = await _account_choice(db, u, device_id or current.device_id, name, is_current=u.id == me.id)
+        if not choice.needs_approval:
+            await _fill_counts(db, u, choice)
+        out.append(choice)
     return out
+
+
+async def _fill_counts(db: AsyncSession, user: User, choice: AccountChoice) -> None:
+    """Counts only (no details) for the person's own accounts on this
+    mobile — what's new / open in each society."""
+    choice.unread_count = (
+        await db.execute(
+            select(func.count()).select_from(ResidentNotification).where(
+                ResidentNotification.resident_id == user.id, ResidentNotification.is_read.is_(False)
+            )
+        )
+    ).scalar_one()
+    if Role.MANAGER in choice.roles or Role.ADMIN in choice.roles:
+        choice.open_complaints = (
+            await db.execute(
+                select(func.count()).select_from(Complaint).where(
+                    Complaint.society_id == user.society_id,
+                    Complaint.status.in_((ComplaintStatus.OPEN, ComplaintStatus.IN_PROGRESS)),
+                )
+            )
+        ).scalar_one()
+    if Role.MANAGER in choice.roles:
+        choice.open_todos = (
+            await db.execute(
+                select(func.count()).select_from(ManagerTodo).where(
+                    ManagerTodo.manager_id == user.id, ManagerTodo.society_id == user.society_id,
+                    ManagerTodo.status != TodoStatus.DONE, ManagerTodo.task_date <= today_ist(),
+                )
+            )
+        ).scalar_one()
 
 
 async def switch_account(
