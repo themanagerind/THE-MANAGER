@@ -6,6 +6,15 @@ WORKDIR /app
 COPY package.json package-lock.json ./
 RUN npm ci
 COPY . .
+# Vite bakes VITE_* values into the JS bundle at build time — nginx can't
+# supply them later at runtime. .dockerignore keeps frontend/.env out of
+# this build, so they have to come in as build args instead (Railway
+# passes a service variable of the same name automatically once it is
+# declared as an ARG; docker-compose.prod.yml passes them via build.args).
+# Both are optional — left empty, push subscription / the Shop Now button
+# simply stay off, same as an unset value in local dev.
+ARG VITE_WEB_PUSH_VAPID_PUBLIC_KEY=
+ARG VITE_SHOWCASE_BASE_URL=
 RUN npm run build
 
 FROM nginx:1.27-alpine
