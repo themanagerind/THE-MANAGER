@@ -129,7 +129,7 @@ function AssignModal({
   const assign = useMutation({
     mutationFn: () => complaintsApi.assign(complaint.id, selectedId),
     onSuccess: () => {
-      void queryClient.invalidateQueries({ queryKey: ["complaints"] });
+      void queryClient.invalidateQueries({ queryKey: ["admin", "complaints"] });
       onSuccess();
     },
     onError: (e) => setError(apiErrorMessage(e, "Couldn't assign this complaint.")),
