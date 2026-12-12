@@ -187,10 +187,20 @@ export function DuesPage({ canGenerateBills }: { canGenerateBills: boolean }) {
                   <div className="space-y-1">
                     <Badge status={d.status}>{d.status}</Badge>
                     {d.manually_settled_at && (
-                      <p className="text-xs text-navy-muted">
-                        Settled manually ({d.manual_settlement_method === "MANUAL_CASH" ? "Cash" : "UPI"}) on{" "}
-                        {new Date(d.manually_settled_at).toLocaleDateString("en-IN")}
-                      </p>
+                      <div className="text-xs text-navy-muted space-y-0.5">
+                        <p>
+                          Settled manually ({d.manual_settlement_method === "MANUAL_CASH" ? "Cash" : "UPI"}) on{" "}
+                          {new Date(d.manually_settled_at).toLocaleDateString("en-IN")}
+                        </p>
+                        {d.manual_settlement_payer_name && (
+                          <p>
+                            Paid by {d.manual_settlement_payer_name}
+                            {d.manual_settlement_payer_mobile ? ` (${d.manual_settlement_payer_mobile})` : ""}
+                          </p>
+                        )}
+                        {d.manually_settled_by_name && <p>Recorded by {d.manually_settled_by_name}</p>}
+                        {d.manual_settlement_note && <p>Note: {d.manual_settlement_note}</p>}
+                      </div>
                     )}
                   </div>
                 ),
@@ -439,11 +449,22 @@ function ManualSettlementModal({
   due, houseNumber, onClose, onSuccess,
 }: { due: MaintenanceDueOut; houseNumber: string; onClose: () => void; onSuccess: () => void }) {
   const [method, setMethod] = useState<"MANUAL_CASH" | "MANUAL_UPI">("MANUAL_CASH");
+  const [payerName, setPayerName] = useState("");
+  const [payerMobile, setPayerMobile] = useState("");
   const [note, setNote] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const mobileDigits = payerMobile.trim();
+  const mobileInvalid = mobileDigits !== "" && !/^[0-9]{10}$/.test(mobileDigits);
+  const canSubmit = payerName.trim() !== "" && !mobileInvalid;
 
   const settle = useMutation({
-    mutationFn: () => paymentsApi.markDuePaidManually(due.id, method, note.trim() || undefined),
+    mutationFn: () =>
+      paymentsApi.markDuePaidManually(due.id, {
+        paymentMethod: method,
+        payerName: payerName.trim(),
+        payerMobile: mobileDigits || undefined,
+        note: note.trim() || undefined,
+      }),
     onSuccess,
     onError: (e) => setError(apiErrorMessage(e, "Could not mark this due as paid.")),
   });
@@ -479,11 +500,29 @@ function ManualSettlementModal({
             </button>
           </div>
         </div>
+        <Input
+          label="Paid by (name)"
+          value={payerName}
+          onChange={(e) => setPayerName(e.target.value)}
+          placeholder="e.g. Ravi Sharma (owner)"
+          maxLength={150}
+          required
+        />
+        <Input
+          label="Payer's mobile (optional)"
+          value={payerMobile}
+          onChange={(e) => setPayerMobile(e.target.value.replace(/[^0-9]/g, ""))}
+          inputMode="numeric"
+          maxLength={10}
+          placeholder="10-digit mobile number"
+          error={mobileInvalid ? "Enter a 10-digit mobile number" : undefined}
+        />
         <Input label="Note (optional)" value={note} onChange={(e) => setNote(e.target.value)} placeholder="e.g. Collected from owner at the gate" />
+        {!payerName.trim() && <p className="text-xs text-navy-muted">Enter who paid to continue.</p>}
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex gap-2 justify-end pt-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={settle.isPending} onClick={() => settle.mutate()}>Mark as paid</Button>
+          <Button loading={settle.isPending} disabled={!canSubmit} onClick={() => settle.mutate()}>Mark as paid</Button>
         </div>
       </div>
     </Modal>

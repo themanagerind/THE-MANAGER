@@ -32,7 +32,8 @@ async def post_maintenance_income(
 
 
 async def post_vacant_due_settlement(
-    db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UUID, amount: float, created_by: uuid.UUID
+    db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UUID, amount: float, created_by: uuid.UUID,
+    description: str | None = None,
 ) -> AccountEntry:
     """User-requested: a vacant property's maintenance due, settled by
     Admin (maintenance_service.mark_due_paid_manually) since there's no
@@ -45,6 +46,7 @@ async def post_vacant_due_settlement(
         entry_type=EntryType.INCOME,
         source=EntrySource.VACANT_DUE_SETTLEMENT,
         title="Maintenance payment received (vacant property, settled manually)",
+        description=description,
         amount=amount,
         entry_date=date.today(),
         related_maintenance_due_id=due_id,

@@ -30,6 +30,12 @@ export interface MaintenanceDueOut {
   manually_settled_by: string | null;
   manual_settlement_method: PaymentMethod | null;
   manual_settlement_note: string | null;
+  /** Who actually handed over the money, and the Admin who recorded it.
+   * Only filled in for Admin/Sub-admin (null for Manager/Resident), and
+   * null on dues settled before these were recorded. */
+  manual_settlement_payer_name?: string | null;
+  manual_settlement_payer_mobile?: string | null;
+  manually_settled_by_name?: string | null;
 }
 
 /** Manager's Wing/Row outstanding-dues view — one row per still-PENDING
@@ -197,9 +203,20 @@ export const paymentsApi = {
    * — nobody can submit a Payment for it (submit_payment requires an
    * actively-linked Resident, which a vacant property never has). 409s
    * if the property actually has an active Resident. */
-  markDuePaidManually: (dueId: string, paymentMethod: Extract<PaymentMethod, "MANUAL_CASH" | "MANUAL_UPI">, note?: string) =>
+  markDuePaidManually: (
+    dueId: string,
+    body: {
+      paymentMethod: Extract<PaymentMethod, "MANUAL_CASH" | "MANUAL_UPI">;
+      payerName: string;
+      payerMobile?: string;
+      note?: string;
+    },
+  ) =>
     apiClient.post<MaintenanceDueOut>(`/payments/maintenance-dues/${dueId}/mark-paid-manually`, {
-      payment_method: paymentMethod, note,
+      payment_method: body.paymentMethod,
+      payer_name: body.payerName,
+      payer_mobile: body.payerMobile,
+      note: body.note,
     }),
   list: (skip: number, limit: number) =>
     apiClient.get<Page<PaymentOut>>("/payments", { params: { skip, limit } }),

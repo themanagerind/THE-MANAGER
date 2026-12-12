@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.rate_limit import enforce_rate_limit
 from app.models.enums import MaintenanceDueStatus, PaymentMethod
-from app.models.identity import Property, PropertyResident
+from app.models.identity import Property, PropertyResident, User
 from app.models.payments import MaintenanceDue
 from app.schemas.payment import MaintenanceDueByLocationOut, MaintenanceDueOut
 from app.services import ledger_service
@@ -204,7 +204,31 @@ def due_out(due: MaintenanceDue) -> MaintenanceDueOut:
         penalty_waived_by=due.penalty_waived_by, penalty_amount=penalty, total_amount=float(due.amount) + penalty,
         manually_settled_at=due.manually_settled_at, manually_settled_by=due.manually_settled_by,
         manual_settlement_method=due.manual_settlement_method, manual_settlement_note=due.manual_settlement_note,
+        manual_settlement_payer_name=due.manual_settlement_payer_name,
+        manual_settlement_payer_mobile=due.manual_settlement_payer_mobile,
     )
+
+
+async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: bool) -> list[MaintenanceDueOut]:
+    """due_out for a list, plus the name of the Admin who recorded a
+    manual settlement. show_payer=False (Manager, Resident) blanks who
+    paid, their mobile and the note — Manager's finance view is
+    property-level only (no names), same rule as MaintenanceDueByLocationOut."""
+    settled_by_ids = {d.manually_settled_by for d in dues if d.manually_settled_by}
+    names: dict[uuid.UUID, str] = {}
+    if show_payer and settled_by_ids:
+        names = dict((await db.execute(select(User.id, User.full_name).where(User.id.in_(settled_by_ids)))).all())
+    outs = []
+    for due in dues:
+        out = due_out(due)
+        if show_payer:
+            out.manually_settled_by_name = names.get(due.manually_settled_by) if due.manually_settled_by else None
+        else:
+            out.manual_settlement_payer_name = None
+            out.manual_settlement_payer_mobile = None
+            out.manual_settlement_note = None
+        outs.append(out)
+    return outs
 
 
 async def waive_penalty(db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UUID, waived_by: uuid.UUID) -> MaintenanceDue:
@@ -224,7 +248,7 @@ async def waive_penalty(db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UU
 
 async def mark_due_paid_manually(
     db: AsyncSession, society_id: uuid.UUID, due_id: uuid.UUID, settled_by: uuid.UUID,
-    payment_method: PaymentMethod, note: str | None,
+    payment_method: PaymentMethod, note: str | None, payer_name: str, payer_mobile: str | None = None,
 ) -> MaintenanceDue:
     """User-requested: a vacant property (zero active Residents) has
     nobody who can submit a Payment for its due — payment_service.
@@ -289,8 +313,16 @@ async def mark_due_paid_manually(
     due.manually_settled_by = settled_by
     due.manual_settlement_method = payment_method
     due.manual_settlement_note = note
+    due.manual_settlement_payer_name = payer_name
+    due.manual_settlement_payer_mobile = payer_mobile
 
-    await ledger_service.post_vacant_due_settlement(db, society_id, due.id, total_amount, created_by=settled_by)
+    house_number = (
+        await db.execute(select(Property.house_number).where(Property.id == due.property_id))
+    ).scalar_one()
+    await ledger_service.post_vacant_due_settlement(
+        db, society_id, due.id, total_amount, created_by=settled_by,
+        description=f"{house_number} · {due.billing_month:%b %Y} · paid by {payer_name}",
+    )
 
     await db.commit()
     await db.refresh(due)

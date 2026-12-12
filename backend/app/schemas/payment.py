@@ -2,7 +2,7 @@
 import uuid
 from datetime import date, datetime
 
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, field_validator
 
 from app.models.enums import (
     MaintenanceDueStatus,
@@ -70,6 +70,12 @@ class MaintenanceDueOut(BaseModel):
     manually_settled_by: uuid.UUID | None
     manual_settlement_method: PaymentMethod | None
     manual_settlement_note: str | None
+    # Who actually paid (user-requested). These three are only filled in
+    # for Admin/Sub-admin — Manager's finance view is property-level only
+    # (no names), and a Resident has no need for the owner's contact.
+    manual_settlement_payer_name: str | None = None
+    manual_settlement_payer_mobile: str | None = None
+    manually_settled_by_name: str | None = None
 
 
 class MarkDuePaidManuallyIn(BaseModel):
@@ -79,7 +85,19 @@ class MarkDuePaidManuallyIn(BaseModel):
     ever reach PAID through their own gateway/test flow)."""
 
     payment_method: PaymentMethod
+    # User-requested: required, so it's always known who handed over the
+    # money (the Admin who recorded it is kept separately).
+    payer_name: str = Field(min_length=1, max_length=150)
+    payer_mobile: str | None = Field(default=None, pattern=r"^[0-9]{10}$")
     note: str | None = Field(default=None, max_length=255)
+
+    @field_validator("payer_name")
+    @classmethod
+    def _payer_name_not_blank(cls, value: str) -> str:
+        value = value.strip()
+        if not value:
+            raise ValueError("Enter the name of the person who paid")
+        return value
 
 
 class MaintenanceDueByLocationOut(BaseModel):
