@@ -10,6 +10,7 @@ import { Modal } from "@/components/Modal";
 import { Input } from "@/components/Input";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import type { EntryType } from "@/types/enums";
+import { todayLocalIso } from "@/lib/dates";
 
 export function AdminAccounts() {
   const queryClient = useQueryClient();
@@ -355,7 +356,7 @@ function CreateEntryModal({ onClose, onSuccess }: { onClose: () => void; onSucce
   const [headingId, setHeadingId] = useState("");
   const [description, setDescription] = useState("");
   const [amount, setAmount] = useState("");
-  const [entryDate, setEntryDate] = useState(new Date().toISOString().slice(0, 10));
+  const [entryDate, setEntryDate] = useState(todayLocalIso());
   const [selectedBill, setSelectedBill] = useState<ExpenseBillOut | null>(null);
   const [error, setError] = useState<string | null>(null);
 

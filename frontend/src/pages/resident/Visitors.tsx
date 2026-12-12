@@ -8,6 +8,7 @@ import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
 import { Input } from "@/components/Input";
+import { todayLocalIso } from "@/lib/dates";
 import { PropertySelector } from "@/components/PropertySelector";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { WalkInDecision } from "@/components/WalkInDecision";
@@ -148,7 +149,8 @@ function PreApproveModal({
 }) {
   const [name, setName] = useState("");
   const [mobile, setMobile] = useState("");
-  const [visitDate, setVisitDate] = useState(new Date().toISOString().slice(0, 10));
+  const today = todayLocalIso();
+  const [visitDate, setVisitDate] = useState(today);
   const [purpose, setPurpose] = useState("");
   const [approvalType, setApprovalType] = useState<"ONE_TIME" | "ALL_TIME">("ONE_TIME");
   const [error, setError] = useState<string | null>(null);
@@ -174,7 +176,7 @@ function PreApproveModal({
         )}
         <Input label="Visitor name" value={name} onChange={(e) => setName(e.target.value)} />
         <Input label="Mobile (optional)" value={mobile} onChange={(e) => setMobile(e.target.value)} />
-        <Input label="Visit date" type="date" value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
+        <Input label="Visit date" type="date" min={today} value={visitDate} onChange={(e) => setVisitDate(e.target.value)} />
         <Input label="Purpose (optional)" value={purpose} onChange={(e) => setPurpose(e.target.value)} />
         <div>
           <label className="block text-sm text-navy-muted mb-1">Visit type</label>

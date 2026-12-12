@@ -925,3 +925,23 @@ async def test_walk_in_photo_is_served_and_carried_to_resulting_visitor_log(
     logs = resp.json()
     assert logs[0]["has_photo"] is True
     assert logs[0]["entry_latitude"] == 22.70
+
+
+async def test_pre_approve_for_a_past_date_is_refused(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: pre-approving a visitor for a day already gone by
+    used to be accepted. Today is still fine."""
+    from datetime import timedelta
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    prop, resident = await _seed_resident_with_visitor(db_session, society_id)
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    body = {"property_id": str(prop.id), "visitor_name": "Courier"}
+    past = (date.today() - timedelta(days=1)).isoformat()
+    resp = await client.post("/api/v1/visitors", json={**body, "visit_date": past, "idempotency_key": str(uuid.uuid4())}, headers=headers)
+    assert resp.status_code == 422
+    resp = await client.post(
+        "/api/v1/visitors", json={**body, "visit_date": date.today().isoformat(), "idempotency_key": str(uuid.uuid4())}, headers=headers,
+    )
+    assert resp.status_code == 200

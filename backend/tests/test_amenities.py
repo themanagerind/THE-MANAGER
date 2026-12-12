@@ -8,7 +8,7 @@ GET /amenities/{id}/slots endpoint a Resident uses to see what's already
 booked before submitting a request."""
 import asyncio
 import uuid
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 from httpx import AsyncClient
@@ -22,7 +22,8 @@ from tests.conftest import auth_headers
 
 pytestmark = pytest.mark.asyncio
 
-TOMORROW = date(2026, 9, 25).isoformat()
+# Two days out, so it's always a future date in IST whatever the server's clock zone.
+TOMORROW = (date.today() + timedelta(days=2)).isoformat()
 
 
 async def _seed_property_and_residents(db_session: AsyncSession, society_id, count: int = 2):
@@ -281,7 +282,7 @@ async def test_two_pending_bookings_for_the_same_slot_cannot_both_be_approved(
 
     other = AmenityBooking(
         society_id=society_id, amenity_id=amenity_id, property_id=prop.id, resident_id=residents[1].id,
-        booking_date=date(2026, 9, 25), start_time=time_cls(14, 0), end_time=time_cls(15, 0),
+        booking_date=date.fromisoformat(TOMORROW), start_time=time_cls(14, 0), end_time=time_cls(15, 0),
         status=BookingStatus.PENDING, idempotency_key=uuid.uuid4(),
     )
     db_session.add(other)
@@ -334,3 +335,32 @@ async def test_booking_lists_name_the_amenity_house_and_resident(
         f"/api/v1/amenities/bookings/{created.json()['id']}/decision", json={"approve": True}, headers=admin_headers
     )
     assert decided.json()["amenity_name"] == "Club House"
+
+
+async def test_booking_in_the_past_is_refused(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, monkeypatch
+):
+    """User-requested: a booking for a date — or today's slot — that has
+    already gone by used to be accepted."""
+    from app.core import clock
+
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    amenity_id = (await client.post("/api/v1/amenities", json={"name": "Pool"}, headers=admin_headers)).json()["id"]
+    prop, residents = await _seed_property_and_residents(db_session, society_id, 1)
+    headers = auth_headers(residents[0].id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    monkeypatch.setattr(clock, "now_ist", lambda: datetime(2026, 12, 12, 15, 0, tzinfo=clock.IST))
+
+    def body(day: str, start: str, end: str) -> dict:
+        return {
+            "amenity_id": amenity_id, "property_id": str(prop.id), "booking_date": day,
+            "start_time": start, "end_time": end, "idempotency_key": str(uuid.uuid4()),
+        }
+
+    resp = await client.post("/api/v1/amenities/bookings", json=body("2026-12-11", "10:00:00", "11:00:00"), headers=headers)
+    assert resp.status_code == 422 and "already passed" in resp.json()["detail"]
+    resp = await client.post("/api/v1/amenities/bookings", json=body("2026-12-12", "13:00:00", "14:00:00"), headers=headers)
+    assert resp.status_code == 422
+    resp = await client.post("/api/v1/amenities/bookings", json=body("2026-12-12", "16:00:00", "17:00:00"), headers=headers)
+    assert resp.status_code == 200

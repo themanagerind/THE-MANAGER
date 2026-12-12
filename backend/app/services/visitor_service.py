@@ -11,11 +11,18 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.background import spawn_background
 from app.core.config import get_settings
 from app.core.db import AsyncSessionLocal
 from app.core.rate_limit import enforce_rate_limit
-from app.models.enums import HouseType, NotificationType, VisitorApprovalType, VisitorStatus, WalkInRequestStatus
+from app.models.enums import (
+    HouseType,
+    NotificationType,
+    VisitorApprovalType,
+    VisitorStatus,
+    WalkInRequestStatus,
+)
 from app.models.identity import Property, PropertyResident, Society
 from app.models.notifications import ResidentNotification
 from app.models.operations import Visitor, VisitorLog, VisitorWalkInRequest
@@ -43,6 +50,10 @@ async def pre_approve(
         raise HTTPException(
             status.HTTP_403_FORBIDDEN, "You are not an active Owner/Tenant of this property"
         )
+    # User-requested: pre-approving a visitor for a day already gone by
+    # used to be accepted.
+    if visit_date < clock.today_ist():
+        raise HTTPException(422, "That date has already passed — pick today or a later date")
 
     visitor = Visitor(
         society_id=society_id, property_id=property_id, resident_id=resident_id,

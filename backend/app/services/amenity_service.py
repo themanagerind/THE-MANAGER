@@ -7,12 +7,16 @@ from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.enums import BookingStatus, Role
 from app.models.identity import Property, SocietyLocation, User
 from app.models.operations import Amenity, AmenityBooking
 from app.schemas.amenity import AmenityBookingOut
 from app.services import notification_service
-from app.services.scope_service import resident_owns_or_rents_property, subadmin_has_scope_over_property
+from app.services.scope_service import (
+    resident_owns_or_rents_property,
+    subadmin_has_scope_over_property,
+)
 
 # A slot still counts as taken while it's awaiting a decision — otherwise
 # two Residents could both get PENDING bookings for the same overlapping
@@ -64,6 +68,14 @@ async def create_booking(
     ).scalar_one_or_none()
     if amenity is None or not amenity.is_active:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Amenity not found or inactive in this society")
+
+    # User-requested: a booking for a date (or today's slot) that has
+    # already gone by used to be accepted.
+    now = clock.now_ist()
+    if booking_date < now.date():
+        raise HTTPException(422, "That date has already passed — pick today or a later date")
+    if booking_date == now.date() and end_time <= now.time().replace(tzinfo=None):
+        raise HTTPException(422, "That time has already passed today — pick a later slot")
 
     # Two Residents could otherwise both land a PENDING booking for the same
     # overlapping slot with no indication until an Admin decides one of them.

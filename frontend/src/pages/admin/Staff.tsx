@@ -8,6 +8,7 @@ import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { Modal } from "@/components/Modal";
+import { todayLocalIso } from "@/lib/dates";
 
 /**
  * Manager and Security Guard are third-party hired staff, not Residents —
@@ -169,7 +170,7 @@ export function AdminStaff() {
  */
 function AssignTaskModal({ manager, onClose }: { manager: StaffOut; onClose: () => void }) {
   const queryClient = useQueryClient();
-  const today = new Date().toISOString().slice(0, 10);
+  const today = todayLocalIso();
   const [taskSuggestionId, setTaskSuggestionId] = useState("");
   const [taskDate, setTaskDate] = useState(today);
   const [newTaskTitle, setNewTaskTitle] = useState("");
