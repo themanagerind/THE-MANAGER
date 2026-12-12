@@ -64,7 +64,16 @@ async def list_all(
     pagination: Annotated[Pagination, Depends(pagination_params)],
 ) -> Page[ExpenseBillOut]:
     bills, total = await expense_bill_service.list_bills(db, current.society_id, pagination.skip, pagination.limit)
-    return Page(items=[ExpenseBillOut.model_validate(b) for b in bills], total=total, skip=pagination.skip, limit=pagination.limit)
+    mine = (
+        await expense_bill_service.my_decisions(db, [b.id for b in bills], current.user_id)
+        if current.active_role == Role.SUB_ADMIN else {}
+    )
+    items = []
+    for b in bills:
+        item = ExpenseBillOut.model_validate(b)
+        item.my_decision = mine.get(b.id)
+        items.append(item)
+    return Page(items=items, total=total, skip=pagination.skip, limit=pagination.limit)
 
 
 @router.get("/{bill_id}/image")
@@ -94,7 +103,14 @@ async def get_detail(
 ) -> ExpenseBillStatusDetailOut:
     bill = await expense_bill_service.get_bill(db, current.society_id, bill_id)
     detail = await expense_bill_service.status_detail(db, bill)
-    return ExpenseBillStatusDetailOut(bill=ExpenseBillOut.model_validate(bill), **detail)
+    decisions = await expense_bill_service.list_decisions(db, bill.id)
+    my_decision = (
+        (await expense_bill_service.my_decisions(db, [bill.id], current.user_id)).get(bill.id)
+        if current.active_role == Role.SUB_ADMIN else None
+    )
+    return ExpenseBillStatusDetailOut(
+        bill=ExpenseBillOut.model_validate(bill), decisions=decisions, my_decision=my_decision, **detail
+    )
 
 
 @router.post("/{bill_id}/decision", response_model=ExpenseBillApprovalOut)

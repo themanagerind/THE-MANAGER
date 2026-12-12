@@ -253,6 +253,12 @@ async def settle_expense_bill(
 
     heading = await _get_heading_or_404(db, heading_id, EntryType.EXPENSE)
 
+    # User-requested: the entry's title is the heading, so without a
+    # description the ledger (and Residents' expense report) never said what
+    # the bill was for — default to the bill's own title and description.
+    if not (description and description.strip()):
+        description = bill.title + (f" — {bill.description}" if bill.description else "")
+
     entry = AccountEntry(
         society_id=society_id, entry_type=EntryType.EXPENSE, source=EntrySource.EXPENSE_BILL,
         heading_id=heading.id, title=heading.title, description=description,

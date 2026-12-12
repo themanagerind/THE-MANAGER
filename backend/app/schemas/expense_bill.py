@@ -33,8 +33,22 @@ class ExpenseBillOut(BaseModel):
     finalized_by: uuid.UUID | None
     finalized_at: datetime | None
     created_at: datetime
+    # The calling Sub-admin's own decision on this bill, if any (filled in
+    # for Sub-admins) — so the list shows "You approved" instead of buttons
+    # that would only fail a second time.
+    my_decision: Decision | None = None
 
     model_config = {"from_attributes": True}
+
+
+class ExpenseBillDecisionEntryOut(BaseModel):
+    """One Sub-admin's decision, shown in the bill's details (user-requested:
+    a rejection's reason was saved but never shown to anyone)."""
+
+    sub_admin_name: str
+    decision: Decision
+    reason: str | None
+    decided_at: datetime
 
 
 class ExpenseBillDecisionIn(BaseModel):
@@ -58,3 +72,5 @@ class ExpenseBillStatusDetailOut(BaseModel):
     approve_count: int
     active_subadmin_count: int
     approvals_needed: int
+    decisions: list[ExpenseBillDecisionEntryOut] = []
+    my_decision: Decision | None = None

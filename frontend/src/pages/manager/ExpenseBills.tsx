@@ -4,6 +4,7 @@ import { expenseBillsApi, type ExpenseBillOut } from "@/api/expenseBills";
 import { uploadsApi } from "@/api/uploads";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
+import { ExpenseDecisions } from "@/components/ExpenseDecisions";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
@@ -104,6 +105,7 @@ function BillDetailModal({ id, onClose }: { id: string; onClose: () => void }) {
               <span>{detailQuery.data.approve_count} / {detailQuery.data.active_subadmin_count} (needs {detailQuery.data.approvals_needed})</span>
             </div>
           )}
+          <ExpenseDecisions decisions={detailQuery.data.decisions ?? []} />
           <div>
             <p className="text-navy-muted mb-1">Bill image</p>
             {detailQuery.data.bill.bill_image_key ? (

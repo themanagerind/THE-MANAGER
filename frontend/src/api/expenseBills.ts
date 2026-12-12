@@ -14,6 +14,15 @@ export interface ExpenseBillOut {
   finalized_by: string | null;
   finalized_at: string | null;
   created_at: string;
+  /** The calling Sub-admin's own decision, if any (Sub-admins only). */
+  my_decision?: "APPROVE" | "REJECT" | null;
+}
+
+export interface ExpenseBillDecisionEntry {
+  sub_admin_name: string;
+  decision: "APPROVE" | "REJECT";
+  reason: string | null;
+  decided_at: string;
 }
 
 export interface ExpenseBillStatusDetail {
@@ -21,6 +30,8 @@ export interface ExpenseBillStatusDetail {
   approve_count: number;
   active_subadmin_count: number;
   approvals_needed: number;
+  decisions?: ExpenseBillDecisionEntry[];
+  my_decision?: "APPROVE" | "REJECT" | null;
 }
 
 export interface Page<T> {

@@ -15,6 +15,10 @@ import { VisitorAlarmOverlay } from "@/components/VisitorAlarmOverlay";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { NotificationBell } from "@/components/NotificationBell";
 
+/** Roles with an in-app notification bell (user-requested: Managers and
+ * Admins were sent notifications they had no way to see). */
+const BELL_ROLES = new Set(["RESIDENT", "SUB_ADMIN", "ADMIN", "MANAGER"]);
+
 // Keys under the "role" namespace (src/i18n/locales/*.json) — t(`role.${roleLabelKeys[role]}`).
 const roleLabelKeys: Record<string, string> = {
   PLATFORM_OWNER: "platformOwner",
@@ -156,7 +160,7 @@ export function AppShell() {
         </div>
         <div className="flex items-center gap-2">
           {activeRole && <span className="text-xs text-white/70">{t(`role.${roleLabelKeys[activeRole]}`)}</span>}
-          {activeRole === "RESIDENT" && <NotificationBell />}
+          {activeRole && BELL_ROLES.has(activeRole) && <NotificationBell />}
           <button
             onClick={() => setMenuOpen((v) => !v)}
             aria-label={t("common.accountMenu")}
@@ -190,7 +194,7 @@ export function AppShell() {
           floating over whatever happens to render there. */}
       <div className="flex-1 flex flex-col min-w-0">
         <div className="hidden md:flex md:justify-end md:items-center md:gap-2 md:px-8 md:pt-5">
-          {activeRole === "RESIDENT" && <NotificationBell />}
+          {activeRole && BELL_ROLES.has(activeRole) && <NotificationBell />}
           {showLanguageSwitcher && <LanguageSwitcher />}
           <RoleSwitcher />
         </div>

@@ -226,3 +226,38 @@ async def decide_approval(
     await db.commit()
     await db.refresh(approval)
     return approval
+
+
+async def list_decisions(db: AsyncSession, bill_id: uuid.UUID) -> list[dict]:
+    """Every Sub-admin decision on this bill, oldest first, with names."""
+    from app.models.identity import User
+
+    rows = (
+        await db.execute(
+            select(User.full_name, ExpenseBillApproval.decision, ExpenseBillApproval.reason, ExpenseBillApproval.decided_at)
+            .join(User, User.id == ExpenseBillApproval.sub_admin_id)
+            .where(ExpenseBillApproval.expense_bill_id == bill_id)
+            .order_by(ExpenseBillApproval.decided_at)
+        )
+    ).all()
+    return [
+        {"sub_admin_name": name, "decision": decision, "reason": reason, "decided_at": decided_at}
+        for name, decision, reason, decided_at in rows
+    ]
+
+
+async def my_decisions(
+    db: AsyncSession, bill_ids: list[uuid.UUID], sub_admin_id: uuid.UUID
+) -> dict[uuid.UUID, Decision]:
+    if not bill_ids:
+        return {}
+    return dict(
+        (
+            await db.execute(
+                select(ExpenseBillApproval.expense_bill_id, ExpenseBillApproval.decision).where(
+                    ExpenseBillApproval.expense_bill_id.in_(bill_ids),
+                    ExpenseBillApproval.sub_admin_id == sub_admin_id,
+                )
+            )
+        ).all()
+    )
