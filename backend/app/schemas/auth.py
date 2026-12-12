@@ -12,9 +12,10 @@ Login flow (Section 2.1 identity model):
 """
 import uuid
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from app.models.enums import Role
+from app.schemas.device_login import LoginPendingOut
 
 
 class OTPRequestIn(BaseModel):
@@ -29,7 +30,15 @@ class OTPRequestOut(BaseModel):
     dev_otp: str | None = None
 
 
-class OTPVerifyIn(BaseModel):
+class DeviceFields(BaseModel):
+    """Which phone is logging in — needed for Manager accounts, whose login
+    the Admin/Sub-admin must allow once per phone (user-requested)."""
+
+    device_id: str | None = Field(default=None, min_length=8, max_length=64)
+    device_label: str | None = Field(default=None, max_length=120)
+
+
+class OTPVerifyIn(DeviceFields):
     mobile: str
     otp: str
 
@@ -40,6 +49,9 @@ class AccountChoice(BaseModel):
     society_name: str | None
     full_name: str
     roles: list[Role]
+    # True for a Manager account whose login on this phone still needs the
+    # Admin/Sub-admin to Allow it.
+    needs_approval: bool = False
 
 
 class TokenOut(BaseModel):
@@ -57,6 +69,15 @@ class OTPVerifyOut(BaseModel):
     tokens: TokenOut | None = None
     accounts: list[AccountChoice] | None = None
     otp_session_token: str | None = None  # short-lived, proves OTP already verified
+    # Single Manager account on a phone not yet allowed: wait for approval.
+    pending: LoginPendingOut | None = None
+
+
+class LoginRequestStatusOut(BaseModel):
+    status: str
+    society_name: str | None = None
+    expires_at: str | None = None
+    tokens: TokenOut | None = None
 
 
 class CurrentUserOut(BaseModel):
@@ -75,7 +96,7 @@ class CurrentUserOut(BaseModel):
     available_roles: list[Role]
 
 
-class SelectAccountIn(BaseModel):
+class SelectAccountIn(DeviceFields):
     otp_session_token: str
     user_id: uuid.UUID
 

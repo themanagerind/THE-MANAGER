@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 202 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 210 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -61,6 +61,8 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 
 | Method | Path | Summary |
 |---|---|---|
+| POST | `/api/v1/auth/login-requests/resend` | Resend Login Request Endpoint |
+| POST | `/api/v1/auth/login-requests/status` | Login Request Status Endpoint |
 | POST | `/api/v1/auth/logout` | Logout Endpoint |
 | POST | `/api/v1/auth/logout-all` | Logout All Endpoint |
 | GET | `/api/v1/auth/me` | Get Me |
@@ -257,7 +259,13 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 |---|---|---|
 | GET | `/api/v1/staff` | List Staff |
 | POST | `/api/v1/staff` | Create Staff |
+| GET | `/api/v1/staff/login-requests` | List Login Requests |
+| POST | `/api/v1/staff/login-requests/{request_id}/decision` | Decide Login Request |
+| GET | `/api/v1/staff/login-settings` | Get Login Settings |
+| PUT | `/api/v1/staff/login-settings` | Update Login Settings |
 | DELETE | `/api/v1/staff/{user_id}` | Remove Staff |
+| GET | `/api/v1/staff/{user_id}/devices` | List Manager Devices |
+| POST | `/api/v1/staff/{user_id}/sign-out-everywhere` | Sign Out Manager Everywhere |
 
 ## subadmins
 

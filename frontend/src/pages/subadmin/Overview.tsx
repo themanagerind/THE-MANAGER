@@ -10,6 +10,7 @@ import { subadminsApi } from "@/api/residents";
 import { useAuth } from "@/auth/AuthContext";
 import { Loader, apiErrorMessage } from "@/components/States";
 import { Button } from "@/components/Button";
+import { ManagerLoginRequests } from "@/components/ManagerLoginRequests";
 import { StructureDiagram } from "@/components/StructureDiagram";
 
 function StatCard({ label, value, to }: { label: string; value: number | string; to: string }) {
@@ -94,6 +95,8 @@ export function SubAdminOverview() {
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold text-navy">Overview</h1>
+
+      <ManagerLoginRequests />
 
       {adminChangeApprovals.data && adminChangeApprovals.data.length > 0 && (
         <section className="space-y-2">

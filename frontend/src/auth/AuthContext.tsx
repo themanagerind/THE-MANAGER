@@ -1,9 +1,14 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from "react";
-import { authApi, type AccountChoice } from "@/api/auth";
+import { authApi, isPending, type AccountChoice, type LoginPendingOut, type TokenOut } from "@/api/auth";
 import { tokenStorage } from "@/auth/tokenStorage";
 import { attachAutoFlush, type FlushResult } from "@/api/offlineQueue";
 import { queryClient } from "@/queryClient";
 import type { Role } from "@/types/enums";
+
+export type LoginStep =
+  | { kind: "done" }
+  | { kind: "accounts"; accounts: AccountChoice[] }
+  | { kind: "pending"; pending: LoginPendingOut };
 
 /** Must match vite.config.ts workbox.runtimeCaching[].options.cacheName —
  * the ONLY Cache Storage bucket this app writes authenticated/user-scoped
@@ -33,8 +38,12 @@ interface AuthState {
 
 interface AuthContextValue extends AuthState {
   requestOtp: (mobile: string) => Promise<string | null | undefined>;
-  verifyOtp: (mobile: string, otp: string) => Promise<AccountChoice[] | null>;
-  selectAccount: (userId: string) => Promise<void>;
+  /** "done" = logged in; "accounts" = pick one; "pending" = a Manager's
+   * phone waiting for the Admin/Sub-admin to Allow it. */
+  verifyOtp: (mobile: string, otp: string) => Promise<LoginStep>;
+  selectAccount: (userId: string) => Promise<LoginStep>;
+  /** Finish a login whose tokens arrived after the Admin allowed the phone. */
+  completeLogin: (tokens: TokenOut) => Promise<void>;
   switchRole: (role: Role) => Promise<void>;
   logout: () => Promise<void>;
   /** User-requested "logout from all devices" — revokes every refresh
@@ -152,50 +161,45 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return data.dev_otp;
   }, []);
 
+  const completeLogin = useCallback(async (tokens: TokenOut) => {
+    await clearPwaCaches();
+    resetQueryCache();
+    tokenStorage.setTokens(tokens.access_token, tokens.refresh_token, tokens.active_role, tokens.available_roles);
+    setState({
+      isAuthenticated: true, activeRole: tokens.active_role,
+      availableRoles: tokens.available_roles,
+      userId: tokenStorage.getUserId(), societyId: tokenStorage.getSocietyId(),
+      isBootstrapping: false,
+    });
+    attachAutoFlush(broadcastFlushResult);
+  }, []);
+
   const verifyOtp = useCallback(
-    async (mobile: string, otp: string) => {
+    async (mobile: string, otp: string): Promise<LoginStep> => {
       const { data } = await authApi.verifyOtp(mobile, otp);
       if (data.tokens) {
-        await clearPwaCaches();
-        resetQueryCache();
-        tokenStorage.setTokens(
-          data.tokens.access_token, data.tokens.refresh_token,
-          data.tokens.active_role, data.tokens.available_roles
-        );
-        setState({
-          isAuthenticated: true, activeRole: data.tokens.active_role,
-          availableRoles: data.tokens.available_roles,
-          userId: tokenStorage.getUserId(), societyId: tokenStorage.getSocietyId(),
-          isBootstrapping: false,
-        });
-        attachAutoFlush(broadcastFlushResult);
-        return null;
+        await completeLogin(data.tokens);
+        return { kind: "done" };
       }
+      if (data.pending) return { kind: "pending", pending: data.pending };
       // Multiple accounts share this mobile (Section 2.1) — caller must show
       // a picker and call selectAccount().
       setPendingOtpSessionToken(data.otp_session_token);
-      return data.accounts;
+      return { kind: "accounts", accounts: data.accounts ?? [] };
     },
-    [setPendingOtpSessionToken]
+    [setPendingOtpSessionToken, completeLogin]
   );
 
   const selectAccount = useCallback(
-    async (userId: string) => {
+    async (userId: string): Promise<LoginStep> => {
       if (!pendingOtpSessionToken) throw new Error("No pending OTP session");
       const { data } = await authApi.selectAccount(pendingOtpSessionToken, userId);
-      await clearPwaCaches();
-      resetQueryCache();
-      tokenStorage.setTokens(data.access_token, data.refresh_token, data.active_role, data.available_roles);
-      setState({
-        isAuthenticated: true, activeRole: data.active_role,
-        availableRoles: data.available_roles,
-        userId: tokenStorage.getUserId(), societyId: tokenStorage.getSocietyId(),
-        isBootstrapping: false,
-      });
+      if (isPending(data)) return { kind: "pending", pending: data };
+      await completeLogin(data);
       setPendingOtpSessionToken(null);
-      attachAutoFlush(broadcastFlushResult);
+      return { kind: "done" };
     },
-    [pendingOtpSessionToken, setPendingOtpSessionToken]
+    [pendingOtpSessionToken, setPendingOtpSessionToken, completeLogin]
   );
 
   const switchRole = useCallback(async (role: Role) => {
@@ -255,10 +259,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const value = useMemo(
     () => ({
-      ...state, requestOtp, verifyOtp, selectAccount, switchRole, logout, logoutAll, onAccountDeleted,
+      ...state, requestOtp, verifyOtp, selectAccount, completeLogin, switchRole, logout, logoutAll, onAccountDeleted,
       refreshAvailableRoles,
     }),
-    [state, requestOtp, verifyOtp, selectAccount, switchRole, logout, logoutAll, onAccountDeleted, refreshAvailableRoles]
+    [state, requestOtp, verifyOtp, selectAccount, completeLogin, switchRole, logout, logoutAll, onAccountDeleted, refreshAvailableRoles]
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

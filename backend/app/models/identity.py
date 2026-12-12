@@ -69,6 +69,12 @@ class Society(Base, UUIDPKMixin, TimestampMixin):
     # left in place rather than dropped, so no data is destroyed; drop them
     # in a later migration if this decision sticks.
     admin_can_manage_properties: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    # When a Manager's login needs the Admin/Sub-admin to Allow it
+    # (user-requested): NEW_DEVICE (default) = only on a phone not yet
+    # approved; EVERY_LOGIN = every OTP login.
+    manager_login_approval: Mapped[str] = mapped_column(
+        String(16), nullable=False, default="NEW_DEVICE", server_default="NEW_DEVICE"
+    )
     # Audit fix: who/when last changed admin_can_manage_properties — a
     # security-relevant toggle previously had no record of either.
     # Latest-change only (not a full history), same shape as

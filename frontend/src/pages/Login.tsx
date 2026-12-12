@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { Link, useNavigate } from "react-router-dom";
-import { useAuth } from "@/auth/AuthContext";
+import { useAuth, type LoginStep } from "@/auth/AuthContext";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
-import type { AccountChoice } from "@/api/auth";
+import { authApi, type AccountChoice, type LoginPendingOut, type LoginRequestStatus } from "@/api/auth";
+import { LOGOUT_REASON_KEY } from "@/api/client";
 
 const ACCOUNTS_CACHE_KEY = "hs_otp_accounts_cache";
+const POLL_EVERY_MS = 4000;
 
-type Step = "mobile" | "otp" | "choose-account";
+type Step = "mobile" | "otp" | "choose-account" | "awaiting-approval";
 
 // Audit #20: length-only checks (`length < 10`, `length < 4`) let obviously
 // invalid input reach the backend (letters, wrong digit counts, an OTP
@@ -17,7 +19,7 @@ const MOBILE_RE = /^\d{10}$/;
 const OTP_RE = /^\d{6}$/;
 
 export function Login() {
-  const { requestOtp, verifyOtp, selectAccount } = useAuth();
+  const { requestOtp, verifyOtp, selectAccount, completeLogin } = useAuth();
   const navigate = useNavigate();
 
   // Fix #4: if a page reload happens mid multi-account selection, restore
@@ -36,6 +38,80 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState<string | null>(null);
+  // Manager login waiting for the Admin/Sub-admin (user-requested).
+  const [pending, setPending] = useState<LoginPendingOut | null>(null);
+  const [approvalStatus, setApprovalStatus] = useState<LoginRequestStatus>("PENDING");
+  // Why this phone was signed out last time (set by api/client.ts). Read
+  // in the initializer, cleared in an effect — StrictMode runs
+  // initializers twice, so removing it there would lose it.
+  const [signedOutReason] = useState<string | null>(() => {
+    try {
+      return sessionStorage.getItem(LOGOUT_REASON_KEY);
+    } catch {
+      return null;
+    }
+  });
+  useEffect(() => {
+    try { sessionStorage.removeItem(LOGOUT_REASON_KEY); } catch { /* storage unavailable */ }
+  }, []);
+
+  useEffect(() => {
+    if (step !== "awaiting-approval" || !pending || approvalStatus !== "PENDING") return;
+    let stopped = false;
+    const timer = window.setInterval(async () => {
+      try {
+        const { data } = await authApi.loginRequestStatus(pending.poll_token);
+        if (stopped) return;
+        if (data.status === "APPROVED" && data.tokens) {
+          stopped = true;
+          window.clearInterval(timer);
+          await completeLogin(data.tokens);
+          sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
+          navigate("/");
+        } else if (data.status !== "PENDING") {
+          setApprovalStatus(data.status);
+        }
+      } catch (e) {
+        const status = (e as { response?: { status?: number } })?.response?.status;
+        if (status === 401 || status === 404 || status === 409) {
+          setApprovalStatus("EXPIRED");
+        } // otherwise a network blip — keep trying
+      }
+    }, POLL_EVERY_MS);
+    return () => {
+      stopped = true;
+      window.clearInterval(timer);
+    };
+  }, [step, pending, approvalStatus, completeLogin, navigate]);
+
+  function afterLoginStep(result: LoginStep) {
+    if (result.kind === "done") {
+      sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
+      navigate("/");
+    } else if (result.kind === "accounts") {
+      setAccounts(result.accounts);
+      setStep("choose-account");
+    } else {
+      setPending(result.pending);
+      setApprovalStatus("PENDING");
+      setStep("awaiting-approval");
+    }
+  }
+
+  async function handleSendAgain() {
+    if (!pending) return;
+    setError(null);
+    setLoading(true);
+    try {
+      const { data } = await authApi.resendLoginRequest(pending.poll_token);
+      setPending(data);
+      setApprovalStatus("PENDING");
+    } catch (e) {
+      setError(errorMessage(e, "Couldn't send the request again. Log in again."));
+    } finally {
+      setLoading(false);
+    }
+  }
 
   useEffect(() => {
     if (accounts.length > 0) {
@@ -64,13 +140,7 @@ export function Login() {
     setError(null);
     setLoading(true);
     try {
-      const accountChoices = await verifyOtp(mobile, otp);
-      if (accountChoices) {
-        setAccounts(accountChoices);
-        setStep("choose-account");
-      } else {
-        navigate("/");
-      }
+      afterLoginStep(await verifyOtp(mobile, otp));
     } catch (e) {
       setError(errorMessage(e, "That code didn't work. Check it and try again."));
     } finally {
@@ -82,9 +152,7 @@ export function Login() {
     setError(null);
     setLoading(true);
     try {
-      await selectAccount(userId);
-      sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
-      navigate("/");
+      afterLoginStep(await selectAccount(userId));
     } catch (e) {
       setError(errorMessage(e, "Couldn't log in to that account."));
       // The OTP session token is short-lived (10 min) — if it expired
@@ -112,6 +180,9 @@ export function Login() {
 
         {step === "mobile" && (
           <div className="space-y-4">
+            {signedOutReason && (
+              <p className="rounded border border-warning bg-warning/10 px-3 py-2 text-sm text-ink">{signedOutReason}</p>
+            )}
             <Input
               label="Mobile number"
               labelClassName="font-semibold text-navy text-base"
@@ -189,9 +260,48 @@ export function Login() {
                 <div className="text-xs text-navy-muted">
                   {acc.society_name ?? "Platform"} — {acc.roles.join(", ")}
                 </div>
+                {acc.needs_approval && (
+                  <div className="mt-1 text-xs font-medium text-warning">Admin approval needed on this phone</div>
+                )}
               </button>
             ))}
             {error && <p className="text-sm text-danger">{error}</p>}
+          </div>
+        )}
+
+        {step === "awaiting-approval" && pending && (
+          <div className="space-y-4" data-testid="awaiting-approval">
+            {approvalStatus === "PENDING" && (
+              <>
+                <p className="text-sm font-semibold text-navy">Waiting for your Admin to allow this phone…</p>
+                <p className="text-sm text-navy-muted">
+                  This is a new phone for your Manager account
+                  {pending.society_name ? ` at ${pending.society_name}` : ""}. Your Admin or a Sub-admin has been
+                  asked to allow it — this screen continues by itself once they do.
+                </p>
+                <p className="text-xs text-navy-muted">
+                  The request expires at{" "}
+                  {new Date(pending.expires_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}.
+                  Allowing this phone signs your Manager account out of any other phone.
+                </p>
+              </>
+            )}
+            {approvalStatus === "DENIED" && (
+              <p className="text-sm text-danger">Your Admin didn't allow this phone. Ask them, then send the request again.</p>
+            )}
+            {(approvalStatus === "EXPIRED" || approvalStatus === "REVOKED") && (
+              <p className="text-sm text-danger">The request expired before anyone allowed it. You can send it again.</p>
+            )}
+            {error && <p className="text-sm text-danger">{error}</p>}
+            {approvalStatus !== "PENDING" && (
+              <Button className="w-full" loading={loading} onClick={handleSendAgain}>Send request again</Button>
+            )}
+            <button
+              className="text-sm text-navy-muted underline"
+              onClick={() => { setPending(null); setStep("mobile"); }}
+            >
+              Cancel
+            </button>
           </div>
         )}
 

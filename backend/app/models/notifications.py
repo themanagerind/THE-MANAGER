@@ -93,6 +93,11 @@ class ResidentNotification(Base, UUIDPKMixin):
     walk_in_request_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True), ForeignKey("visitor_walk_in_requests.id"), nullable=True, index=True
     )
+    # Set only on MANAGER_LOGIN_REQUEST notifications — lets the Admin's /
+    # Sub-admin's bell show Allow/Deny for that exact request (0045).
+    login_request_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True), ForeignKey("staff_device_logins.id"), nullable=True, index=True
+    )
     is_read: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False

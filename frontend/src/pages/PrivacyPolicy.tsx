@@ -5,7 +5,7 @@ import { useAuth } from "@/auth/AuthContext";
 import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { API_BASE_URL } from "@/api/client";
-import { authApi, type AccountChoice } from "@/api/auth";
+import { authApi, isPending, type AccountChoice } from "@/api/auth";
 import type { UserProfileOut } from "@/api/users";
 import type { WalletOut } from "@/api/payments";
 
@@ -303,6 +303,8 @@ function DeleteAccountSection() {
       if (data.tokens) {
         setAccessToken(data.tokens.access_token);
         await loadProfileAndWallet(data.tokens.access_token);
+      } else if (data.pending) {
+        setError("This Manager account needs your Admin to allow this phone first — log in once from the app, then come back here.");
       } else if (data.accounts) {
         setOtpSessionToken(data.otp_session_token);
         setAccounts(data.accounts);
@@ -321,6 +323,10 @@ function DeleteAccountSection() {
     setLoading(true);
     try {
       const { data } = await authApi.selectAccount(otpSessionToken, userId);
+      if (isPending(data)) {
+        setError("This Manager account needs your Admin to allow this phone first — log in once from the app, then come back here.");
+        return;
+      }
       setAccessToken(data.access_token);
       await loadProfileAndWallet(data.access_token);
     } catch (e) {

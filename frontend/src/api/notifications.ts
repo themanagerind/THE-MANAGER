@@ -15,7 +15,8 @@ export type ResidentNotificationType =
   | "COMPLAINT_ASSIGNED"
   | "COMPLAINT_STATUS_CHANGED"
   | "AMENITY_BOOKING_DECIDED"
-  | "EXPENSE_BILL_DECIDED";
+  | "EXPENSE_BILL_DECIDED"
+  | "MANAGER_LOGIN_REQUEST";
 
 export interface ResidentNotificationOut {
   id: string;
@@ -28,6 +29,9 @@ export interface ResidentNotificationOut {
   /** VISITOR_WALK_IN_REQUEST only: the request and its live status. */
   walk_in_request_id?: string | null;
   walk_in_status?: WalkInRequestStatus | null;
+  /** MANAGER_LOGIN_REQUEST only (Admin/Sub-admin bell): the request and its live status. */
+  login_request_id?: string | null;
+  login_request_status?: "PENDING" | "APPROVED" | "DENIED" | "EXPIRED" | "REVOKED" | null;
 }
 
 export interface Page<T> {

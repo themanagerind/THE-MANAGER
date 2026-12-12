@@ -1,4 +1,5 @@
 import { apiClient } from "@/api/client";
+import { deviceLabel, getDeviceId } from "@/lib/device";
 import type { Role } from "@/types/enums";
 
 export interface TokenOut {
@@ -15,13 +16,43 @@ export interface AccountChoice {
   society_name: string | null;
   full_name: string;
   roles: Role[];
+  /** A Manager account whose login on this phone still needs the
+   * Admin/Sub-admin to Allow it. */
+  needs_approval?: boolean;
+}
+
+/** Returned instead of tokens while a Manager's phone waits for the
+ * Admin/Sub-admin to Allow it (user-requested). */
+export interface LoginPendingOut {
+  pending: true;
+  request_id: string;
+  poll_token: string;
+  society_name: string | null;
+  expires_at: string;
+}
+
+export type LoginRequestStatus = "PENDING" | "APPROVED" | "DENIED" | "EXPIRED" | "REVOKED";
+
+export interface LoginRequestStatusOut {
+  status: LoginRequestStatus;
+  society_name: string | null;
+  expires_at: string | null;
+  tokens: TokenOut | null;
 }
 
 export interface OTPVerifyOut {
   tokens: TokenOut | null;
   accounts: AccountChoice[] | null;
   otp_session_token: string | null;
+  pending?: LoginPendingOut | null;
 }
+
+export function isPending(x: TokenOut | LoginPendingOut): x is LoginPendingOut {
+  return (x as LoginPendingOut).pending === true;
+}
+
+/** Sent with every login so a Manager's phone can be recognised. */
+const device = () => ({ device_id: getDeviceId(), device_label: deviceLabel() });
 
 export interface CurrentUserOut {
   user_id: string;
@@ -37,10 +68,18 @@ export const authApi = {
     apiClient.post<{ message: string; dev_otp?: string | null }>("/auth/otp/request", { mobile }),
 
   verifyOtp: (mobile: string, otp: string) =>
-    apiClient.post<OTPVerifyOut>("/auth/otp/verify", { mobile, otp }),
+    apiClient.post<OTPVerifyOut>("/auth/otp/verify", { mobile, otp, ...device() }),
 
   selectAccount: (otpSessionToken: string, userId: string) =>
-    apiClient.post<TokenOut>("/auth/select-account", { otp_session_token: otpSessionToken, user_id: userId }),
+    apiClient.post<TokenOut | LoginPendingOut>("/auth/select-account", {
+      otp_session_token: otpSessionToken, user_id: userId, ...device(),
+    }),
+
+  loginRequestStatus: (pollToken: string) =>
+    apiClient.post<LoginRequestStatusOut>("/auth/login-requests/status", { poll_token: pollToken }),
+
+  resendLoginRequest: (pollToken: string) =>
+    apiClient.post<LoginPendingOut>("/auth/login-requests/resend", { poll_token: pollToken }),
 
   // refreshToken required (audit finding — backend/app/services/auth_service.py's
   // switch_role consumes this exact token's jti and issues a fresh one, so

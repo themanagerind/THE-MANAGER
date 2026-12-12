@@ -101,3 +101,7 @@ async def remove_staff(db: AsyncSession, society_id: uuid.UUID, user_id: uuid.UU
     for role in roles:
         role.revoked_at = now
     await db.commit()
+
+
+async def full_name(db: AsyncSession, user_id: uuid.UUID) -> str:
+    return (await db.execute(select(User.full_name).where(User.id == user_id))).scalar_one()
