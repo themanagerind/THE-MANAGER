@@ -10,18 +10,26 @@ from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import (
+    DEVICE_SIGNED_OUT,
     CurrentUser,
     create_access_token,
     create_otp_session_token,
     create_refresh_token,
     decode_otp_session_token,
     decode_token,
+    device_is_approved,
     revoke_access_token,
 )
 from app.models.enums import Role, SocietyStatus, UserStatus
 from app.models.identity import Society, User, UserRole
-from app.schemas.auth import AccountChoice, OTPVerifyOut, TokenOut
-from app.services import token_service
+from app.schemas.auth import (
+    AccountChoice,
+    LoginRequestStatusOut,
+    OTPVerifyOut,
+    TokenOut,
+)
+from app.schemas.device_login import LoginPendingOut
+from app.services import device_login_service, token_service
 
 # User-requested: the 12-hour absolute session cap applies to Platform
 # Owner only for now — Admin and Sub-admin were disabled from this set
@@ -64,7 +72,7 @@ def _default_active_role(roles: list[Role]) -> Role:
 
 
 async def issue_tokens_for(
-    db: AsyncSession, user: User, session_started_at: datetime | None = None
+    db: AsyncSession, user: User, session_started_at: datetime | None = None, device_id: str | None = None,
 ) -> TokenOut:
     """`session_started_at` left as None means a fresh login — the session
     clock starts now. A caller carrying forward an existing session
@@ -77,14 +85,39 @@ async def issue_tokens_for(
     started = session_started_at or datetime.now(timezone.utc)
     jti = await token_service.issue_jti(user.id, started)
     return TokenOut(
-        access_token=create_access_token(user.id, user.society_id, active, roles, started),
-        refresh_token=create_refresh_token(user.id, jti),
+        access_token=create_access_token(user.id, user.society_id, active, roles, started, device_id),
+        refresh_token=create_refresh_token(user.id, jti, device_id),
         active_role=active,
         available_roles=roles,
     )
 
 
-async def resolve_login(db: AsyncSession, mobile: str) -> OTPVerifyOut:
+def _device_label(label: str | None) -> str:
+    return (label or "").strip()[:120] or "Unknown phone"
+
+
+async def _login(
+    db: AsyncSession, user: User, device_id: str | None, device_label: str | None,
+) -> TokenOut | LoginPendingOut:
+    """Manager accounts (user-requested): a phone the society hasn't
+    allowed yet — or every login, in EVERY_LOGIN mode — waits for the
+    Admin/Sub-admin. Everyone else logs straight in, as before."""
+    roles = await _active_roles_for(db, user.id)
+    if not device_login_service.needs_device_approval(roles):
+        return await issue_tokens_for(db, user)
+    if not device_id:
+        raise HTTPException(422, "Please refresh or update the app to log in as Manager")
+    if await device_login_service.requires_approval(db, user, device_id):
+        return await device_login_service.create_request(db, user, device_id, _device_label(device_label))
+    await device_login_service.touch_approved(db, user.id, device_id)
+    tokens = await issue_tokens_for(db, user, device_id=device_id)
+    await db.commit()
+    return tokens
+
+
+async def resolve_login(
+    db: AsyncSession, mobile: str, device_id: str | None = None, device_label: str | None = None,
+) -> OTPVerifyOut:
     """Called after OTP is verified. Finds every ACTIVE user row for this
     mobile (Section 2.1: may be >1 across societies + Platform Owner) and
     either issues tokens directly or returns a disambiguation list."""
@@ -104,8 +137,10 @@ async def resolve_login(db: AsyncSession, mobile: str) -> OTPVerifyOut:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "No active account for this mobile")
 
     if len(users) == 1:
-        tokens = await issue_tokens_for(db, users[0])
-        return OTPVerifyOut(tokens=tokens)
+        result = await _login(db, users[0], device_id, device_label)
+        if isinstance(result, LoginPendingOut):
+            return OTPVerifyOut(pending=result)
+        return OTPVerifyOut(tokens=result)
 
     # Multiple accounts — disambiguate (Section 2.1: no shared cross-society
     # identity, so this mobile legitimately belongs to >1 separate user row).
@@ -118,23 +153,56 @@ async def resolve_login(db: AsyncSession, mobile: str) -> OTPVerifyOut:
             ).scalar_one_or_none()
             society_name = soc.name if soc else None
         roles = await _active_roles_for(db, u.id)
+        needs_approval = device_login_service.needs_device_approval(roles) and await device_login_service.requires_approval(
+            db, u, device_id
+        )
         choices.append(
             AccountChoice(
                 user_id=u.id, society_id=u.society_id, society_name=society_name,
-                full_name=u.full_name, roles=roles,
+                full_name=u.full_name, roles=roles, needs_approval=needs_approval,
             )
         )
     return OTPVerifyOut(accounts=choices, otp_session_token=create_otp_session_token(mobile))
 
 
-async def select_account(db: AsyncSession, otp_session_token: str, user_id: uuid.UUID) -> TokenOut:
+async def select_account(
+    db: AsyncSession, otp_session_token: str, user_id: uuid.UUID,
+    device_id: str | None = None, device_label: str | None = None,
+) -> TokenOut | LoginPendingOut:
     mobile = decode_otp_session_token(otp_session_token)
     user = (await db.execute(select(User).where(User.id == user_id))).scalar_one_or_none()
     if user is None or user.mobile != mobile or user.status != UserStatus.ACTIVE:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid account selection")
     if not await _society_is_active(db, user.society_id):
         raise HTTPException(status.HTTP_403_FORBIDDEN, "Society is suspended")
-    return await issue_tokens_for(db, user)
+    return await _login(db, user, device_id, device_label)
+
+
+async def login_request_status(db: AsyncSession, poll_token: str) -> LoginRequestStatusOut:
+    """Polled by the waiting phone. Once the Admin/Sub-admin allows it,
+    the tokens come back here — exactly once."""
+    row = await device_login_service.request_from_poll_token(db, poll_token)
+    society_name = (await db.execute(select(Society.name).where(Society.id == row.society_id))).scalar_one_or_none()
+    out = LoginRequestStatusOut(status=row.status, society_name=society_name, expires_at=row.expires_at.isoformat())
+    if row.status == "APPROVED":
+        user = (await db.execute(select(User).where(User.id == row.user_id))).scalar_one()
+        if user.status != UserStatus.ACTIVE or not await _society_is_active(db, user.society_id):
+            raise HTTPException(status.HTTP_403_FORBIDDEN, "This account can't log in right now")
+        await device_login_service.claim_approval(db, row)
+        out.tokens = await issue_tokens_for(db, user, device_id=row.device_id)
+    await db.commit()
+    return out
+
+
+async def resend_login_request(db: AsyncSession, poll_token: str) -> LoginPendingOut:
+    """"Send again" after a request expired or was denied."""
+    row = await device_login_service.request_from_poll_token(db, poll_token)
+    if row.status == "APPROVED":
+        raise HTTPException(status.HTTP_409_CONFLICT, "Already allowed — continue to log in")
+    user = (await db.execute(select(User).where(User.id == row.user_id))).scalar_one()
+    if user.status != UserStatus.ACTIVE or not await _society_is_active(db, user.society_id):
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "This account can't log in right now")
+    return await device_login_service.create_request(db, user, row.device_id, row.device_label)
 
 
 async def switch_role(
@@ -187,15 +255,17 @@ async def switch_role(
     return TokenOut(
         access_token=create_access_token(
             current.user_id, current.society_id, new_role, current.available_roles,
-            session_started_at,
+            session_started_at, current.device_id,
         ),
-        refresh_token=create_refresh_token(current.user_id, jti),
+        refresh_token=create_refresh_token(current.user_id, jti, current.device_id),
         active_role=new_role,
         available_roles=current.available_roles,
     )
 
 
-async def rotate_refresh_token(db: AsyncSession, user_id: uuid.UUID, old_jti: str) -> TokenOut:
+async def rotate_refresh_token(
+    db: AsyncSession, user_id: uuid.UUID, old_jti: str, device_id: str | None = None,
+) -> TokenOut:
     """Section: refresh-token rotation/revocation. Uses atomic GETDEL
     (fix, audit round-8 item 8) so two concurrent refresh calls with the
     same token can never both succeed — the second always sees it already
@@ -208,6 +278,10 @@ async def rotate_refresh_token(db: AsyncSession, user_id: uuid.UUID, old_jti: st
     token pair — a refresh must never reset the session clock."""
     session_started_at = await token_service.consume_jti(user_id, old_jti)
     if session_started_at is None:
+        # A Manager phone whose approval was taken away (another phone was
+        # allowed, or the Admin signed it out) gets told why.
+        if device_id and not await device_is_approved(db, user_id, device_id):
+            raise HTTPException(status.HTTP_401_UNAUTHORIZED, DEVICE_SIGNED_OUT)
         raise HTTPException(
             status.HTTP_401_UNAUTHORIZED,
             "Refresh token has been revoked or already used — please log in again",
@@ -227,7 +301,12 @@ async def rotate_refresh_token(db: AsyncSession, user_id: uuid.UUID, old_jti: st
                 "Session expired after 12 hours for this account type — please log in again",
             )
 
-    return await issue_tokens_for(db, user, session_started_at=session_started_at)
+    # Manager sessions belong to one approved phone (user-requested).
+    if device_login_service.needs_device_approval(roles) and (
+        not device_id or not await device_is_approved(db, user_id, device_id)
+    ):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, DEVICE_SIGNED_OUT)
+    return await issue_tokens_for(db, user, session_started_at=session_started_at, device_id=device_id)
 
 
 async def logout(

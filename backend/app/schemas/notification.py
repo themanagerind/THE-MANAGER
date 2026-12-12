@@ -22,6 +22,10 @@ class ResidentNotificationOut(BaseModel):
     # its live status — the bell shows Allow/Deny while it's PENDING.
     walk_in_request_id: uuid.UUID | None = None
     walk_in_status: WalkInRequestStatus | None = None
+    # Manager login requests (Admin/Sub-admin bell): which request and its
+    # live status — Allow/Deny shows while it's PENDING.
+    login_request_id: uuid.UUID | None = None
+    login_request_status: str | None = None
 
     model_config = {"from_attributes": True}
 

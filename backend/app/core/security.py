@@ -43,6 +43,7 @@ def create_access_token(
     active_role: Role,
     available_roles: list[Role],
     session_started_at: datetime,
+    device_id: str | None = None,
 ) -> str:
     """`session_started_at` is the ORIGINAL login time for this session
     chain — callers must carry it forward unchanged on every refresh/role-
@@ -68,13 +69,41 @@ def create_access_token(
         "jti": str(uuid.uuid4()),
         "session_started_at": session_started_at.isoformat(),
     }
+    # The approved phone a Manager session belongs to — get_current_user
+    # rejects the token as soon as that phone stops being approved.
+    if device_id:
+        payload["did"] = device_id
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
 
 
-def create_refresh_token(user_id: uuid.UUID, jti: str) -> str:
+def create_refresh_token(user_id: uuid.UUID, jti: str, device_id: str | None = None) -> str:
     expire = datetime.now(timezone.utc) + timedelta(days=settings.jwt_refresh_token_expire_days)
     payload = {"sub": str(user_id), "jti": jti, "exp": expire, "type": "refresh"}
+    if device_id:
+        payload["did"] = device_id
     return jwt.encode(payload, settings.jwt_secret_key, algorithm=settings.jwt_algorithm)
+
+
+# Shown on a phone that was signed out because the Manager account was
+# approved on another phone, or the Admin signed it out of every phone.
+DEVICE_SIGNED_OUT = (
+    "Signed out on this phone — this account was approved on another phone, "
+    "or the Admin signed it out. Please log in again."
+)
+
+
+async def device_is_approved(db: AsyncSession, user_id: uuid.UUID, device_id: str) -> bool:
+    from app.models.devices import StaffDeviceLogin
+
+    return (
+        await db.execute(
+            select(StaffDeviceLogin.id).where(
+                StaffDeviceLogin.user_id == user_id,
+                StaffDeviceLogin.device_id == device_id,
+                StaffDeviceLogin.status == "APPROVED",
+            ).limit(1)
+        )
+    ).scalar_one_or_none() is not None
 
 
 def create_otp_session_token(mobile: str) -> str:
@@ -123,6 +152,7 @@ class CurrentUser(BaseModel):
     access_jti: str
     access_exp: datetime
     session_started_at: datetime
+    device_id: str | None = None
 
 
 async def get_current_user(
@@ -179,6 +209,10 @@ async def get_current_user(
             "Active role no longer valid — please re-authenticate or switch role",
         )
 
+    device_id = payload.get("did")
+    if device_id and not await device_is_approved(db, user_id, device_id):
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, DEVICE_SIGNED_OUT)
+
     return CurrentUser(
         user_id=user_id,
         society_id=user.society_id,
@@ -187,6 +221,7 @@ async def get_current_user(
         access_jti=access_jti,
         access_exp=datetime.fromtimestamp(payload["exp"], tz=timezone.utc),
         session_started_at=datetime.fromisoformat(payload["session_started_at"]),
+        device_id=device_id,
     )
 
 

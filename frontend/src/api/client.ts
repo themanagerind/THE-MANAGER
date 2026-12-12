@@ -66,6 +66,9 @@ export function patchRefreshTokenInBody(data: unknown, newRefreshToken: string |
   return data;
 }
 
+/** Read (and cleared) by the Login screen. */
+export const LOGOUT_REASON_KEY = "hs_logout_reason";
+
 let refreshPromise: Promise<string> | null = null;
 
 async function performRefresh(): Promise<string> {
@@ -102,7 +105,17 @@ apiClient.interceptors.response.use(
         originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
         originalRequest.data = patchRefreshTokenInBody(originalRequest.data, tokenStorage.getRefreshToken());
         return apiClient(originalRequest);
-      } catch {
+      } catch (refreshError) {
+        // Tell the Login screen why (e.g. this Manager account was allowed
+        // on another phone) instead of a silent bounce back to login.
+        const details = [
+          (refreshError as AxiosError<{ detail?: unknown }>)?.response?.data?.detail,
+          (error as AxiosError<{ detail?: unknown }>)?.response?.data?.detail,
+        ];
+        const reason = details.find((d): d is string => typeof d === "string" && d.startsWith("Signed out on this phone"));
+        if (reason) {
+          try { sessionStorage.setItem(LOGOUT_REASON_KEY, reason); } catch { /* storage unavailable */ }
+        }
         tokenStorage.clear();
         window.location.href = "/login";
         return Promise.reject(error);

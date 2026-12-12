@@ -12,7 +12,7 @@ from app.core.security import CurrentUser, get_current_user, require_role
 from app.models.enums import Role
 from app.schemas.notification import PushSubscribeIn, ResidentNotificationOut, UnreadCountOut
 from app.schemas.pagination import Page, Pagination, pagination_params
-from app.services import notification_service, visitor_service
+from app.services import device_login_service, notification_service, visitor_service
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
@@ -57,11 +57,16 @@ async def list_mine(
     statuses = await visitor_service.walk_in_statuses(
         db, [n.walk_in_request_id for n in notifications if n.walk_in_request_id is not None]
     )
+    login_statuses = await device_login_service.statuses(
+        db, [n.login_request_id for n in notifications if n.login_request_id is not None]
+    )
     items = []
     for n in notifications:
         item = ResidentNotificationOut.model_validate(n)
         if n.walk_in_request_id is not None:
             item.walk_in_status = statuses.get(n.walk_in_request_id)
+        if n.login_request_id is not None:
+            item.login_request_status = login_statuses.get(n.login_request_id)
         items.append(item)
     return Page(
         items=items,

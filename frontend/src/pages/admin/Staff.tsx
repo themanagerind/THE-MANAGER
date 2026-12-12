@@ -9,6 +9,8 @@ import { Button } from "@/components/Button";
 import { Input } from "@/components/Input";
 import { Modal } from "@/components/Modal";
 import { todayLocalIso } from "@/lib/dates";
+import { ManagerLoginRequests } from "@/components/ManagerLoginRequests";
+import { LOGIN_REQUEST_STATUS_LABEL, type LoginApprovalMode } from "@/api/staff";
 
 /**
  * Manager and Security Guard are third-party hired staff, not Residents —
@@ -25,6 +27,7 @@ export function AdminStaff() {
   const [error, setError] = useState<string | null>(null);
   const [dailyTasksFor, setDailyTasksFor] = useState<StaffOut | null>(null);
   const [assignTaskFor, setAssignTaskFor] = useState<StaffOut | null>(null);
+  const [phonesFor, setPhonesFor] = useState<StaffOut | null>(null);
 
   const staffQueryKey = ["admin", "staff"];
   const staffQuery = useQuery({
@@ -62,6 +65,8 @@ export function AdminStaff() {
   return (
     <div className="space-y-6">
       <h1 className="text-xl font-semibold text-navy">Staff</h1>
+
+      <ManagerLoginRequests />
 
       <div className="space-y-4 rounded border border-line bg-paper p-4 max-w-md">
         <div>
@@ -130,6 +135,13 @@ export function AdminStaff() {
                         >
                           Daily Tasks
                         </button>
+                        <button
+                          type="button"
+                          onClick={() => setPhonesFor(s)}
+                          className="text-xs text-navy underline"
+                        >
+                          Phones
+                        </button>
                       </>
                     )}
                     <button
@@ -156,6 +168,10 @@ export function AdminStaff() {
       {assignTaskFor && (
         <AssignTaskModal manager={assignTaskFor} onClose={() => setAssignTaskFor(null)} />
       )}
+
+      {phonesFor && <ManagerPhonesModal manager={phonesFor} onClose={() => setPhonesFor(null)} />}
+
+      <ManagerLoginSetting />
     </div>
   );
 }
@@ -404,6 +420,110 @@ function DailyTasksModal({ manager, onClose }: { manager: StaffOut; onClose: () 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
           <Button loading={save.isPending} onClick={() => save.mutate()}>Save</Button>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
+
+/** When a Manager's login needs the Admin/Sub-admin to Allow it (user-requested). */
+function ManagerLoginSetting() {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["staff", "login-settings"],
+    queryFn: () => staffApi.loginSettings().then((r) => r.data),
+  });
+  const [chosen, setChosen] = useState<LoginApprovalMode | null>(null);
+  const save = useMutation({
+    mutationFn: (mode: LoginApprovalMode) => staffApi.updateLoginSettings(mode),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["staff", "login-settings"] }),
+    onError: () => setChosen(null),
+  });
+  // Shows the new choice straight away; falls back to the saved value if saving fails.
+  const mode = chosen ?? query.data?.manager_login_approval;
+  const options: { value: LoginApprovalMode; label: string; hint: string }[] = [
+    { value: "NEW_DEVICE", label: "Only on a new phone", hint: "Asked once per phone. Logging in again on the same phone needs only the OTP." },
+    { value: "EVERY_LOGIN", label: "Every login", hint: "Asked every time the Manager logs in with OTP." },
+  ];
+  return (
+    <section className="space-y-2 rounded border border-line bg-paper p-4 max-w-xl">
+      <h2 className="text-sm font-semibold text-navy">Manager login approval</h2>
+      <p className="text-xs text-navy-muted">
+        You or a Sub-admin must allow a Manager's login. Allowing a phone signs the Manager out of any other phone.
+      </p>
+      {options.map((o) => (
+        <label key={o.value} className="flex items-start gap-2 text-sm cursor-pointer">
+          <input
+            type="radio"
+            name="manager-login-approval"
+            checked={mode === o.value}
+            disabled={!query.data}
+            onChange={() => { setChosen(o.value); save.mutate(o.value); }}
+            className="mt-1"
+          />
+          <span>
+            <span className="font-medium text-ink">{o.label}</span>
+            <span className="block text-xs text-navy-muted">{o.hint}</span>
+          </span>
+        </label>
+      ))}
+      {save.isError && <p className="text-xs text-danger">{apiErrorMessage(save.error, "Couldn't save this setting.")}</p>}
+    </section>
+  );
+}
+
+/** The phones a Manager is (or was) allowed on, plus a lost/stolen-phone
+ * "sign out of every phone" (user-requested). */
+function ManagerPhonesModal({ manager, onClose }: { manager: StaffOut; onClose: () => void }) {
+  const queryClient = useQueryClient();
+  const query = useQuery({
+    queryKey: ["staff", "devices", manager.id],
+    queryFn: () => staffApi.devices(manager.id).then((r) => r.data),
+  });
+  const signOut = useMutation({
+    mutationFn: () => staffApi.signOutEverywhere(manager.id),
+    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["staff", "devices", manager.id] }),
+  });
+  const fmt = (iso: string | null) =>
+    iso ? new Date(iso).toLocaleString("en-IN", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—";
+  const hasActive = (query.data ?? []).some((d) => d.status === "APPROVED");
+  return (
+    <Modal open onClose={onClose} title={`Phones — ${manager.full_name}`}>
+      <div className="space-y-3">
+        {query.isLoading && <Loader />}
+        {query.isError && <ErrorState message="Couldn't load phones." onRetry={() => query.refetch()} />}
+        {query.data && query.data.length === 0 && (
+          <p className="text-sm text-navy-muted">Not allowed on any phone yet — their first login will ask you.</p>
+        )}
+        {query.data?.map((d) => (
+          <div key={d.id} className="rounded border border-line p-2 text-sm">
+            <div className="flex items-center justify-between gap-2">
+              <span className="font-medium text-ink">{d.device_label}</span>
+              <Badge status={d.status === "APPROVED" ? "ACTIVE" : "INACTIVE"}>
+                {d.status === "APPROVED" ? "Signed in" : LOGIN_REQUEST_STATUS_LABEL[d.status]}
+              </Badge>
+            </div>
+            <p className="text-xs text-navy-muted">
+              Allowed {fmt(d.decided_at)}{d.decided_by_name ? ` by ${d.decided_by_name}` : ""} · last used {fmt(d.last_used_at)}
+            </p>
+          </div>
+        ))}
+        {signOut.isError && <p className="text-xs text-danger">{apiErrorMessage(signOut.error, "Couldn't sign them out.")}</p>}
+        <div className="flex justify-end gap-2 pt-2">
+          <Button variant="secondary" onClick={onClose}>Close</Button>
+          <Button
+            variant="danger"
+            disabled={!hasActive}
+            loading={signOut.isPending}
+            onClick={() => {
+              if (window.confirm(`Sign ${manager.full_name} out of every phone? Their next login will need approval again.`)) {
+                signOut.mutate();
+              }
+            }}
+          >
+            Sign out of all phones
+          </Button>
         </div>
       </div>
     </Modal>

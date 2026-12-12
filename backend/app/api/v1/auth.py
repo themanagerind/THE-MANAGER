@@ -18,6 +18,7 @@ from app.core.security import (
 from app.models.identity import User
 from app.schemas.auth import (
     CurrentUserOut,
+    LoginRequestStatusOut,
     OTPRequestIn,
     OTPRequestOut,
     OTPVerifyIn,
@@ -27,6 +28,7 @@ from app.schemas.auth import (
     SwitchRoleIn,
     TokenOut,
 )
+from app.schemas.device_login import LoginPendingOut, LoginRequestTokenIn
 from app.services import auth_service
 from app.services.otp_service import request_otp, verify_otp
 from app.services.sms_service import send_otp_sms
@@ -56,14 +58,36 @@ async def verify_otp_endpoint(
     client_ip = request.client.host if request.client else "unknown"
     if not await verify_otp(body.mobile, body.otp, client_ip):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Invalid or expired OTP")
-    return await auth_service.resolve_login(db, body.mobile)
+    return await auth_service.resolve_login(db, body.mobile, body.device_id, body.device_label)
 
 
-@router.post("/select-account", response_model=TokenOut)
+@router.post("/select-account", response_model=TokenOut | LoginPendingOut)
 async def select_account_endpoint(
     body: SelectAccountIn, db: Annotated[AsyncSession, Depends(get_db)]
-) -> TokenOut:
-    return await auth_service.select_account(db, body.otp_session_token, body.user_id)
+) -> TokenOut | LoginPendingOut:
+    """Tokens, or — for a Manager on a phone the society hasn't allowed —
+    a pending login request to poll (user-requested)."""
+    return await auth_service.select_account(
+        db, body.otp_session_token, body.user_id, body.device_id, body.device_label
+    )
+
+
+@router.post("/login-requests/status", response_model=LoginRequestStatusOut)
+async def login_request_status_endpoint(
+    body: LoginRequestTokenIn, db: Annotated[AsyncSession, Depends(get_db)]
+) -> LoginRequestStatusOut:
+    """Polled by a Manager's phone waiting for the Admin/Sub-admin to allow
+    it. Public (the poll_token itself is the proof); tokens come back once
+    APPROVED, exactly once."""
+    return await auth_service.login_request_status(db, body.poll_token)
+
+
+@router.post("/login-requests/resend", response_model=LoginPendingOut)
+async def resend_login_request_endpoint(
+    body: LoginRequestTokenIn, db: Annotated[AsyncSession, Depends(get_db)]
+) -> LoginPendingOut:
+    """"Send again" after the request expired or was denied (rate-limited)."""
+    return await auth_service.resend_login_request(db, body.poll_token)
 
 
 @router.post("/switch-role", response_model=TokenOut)
@@ -87,7 +111,7 @@ async def refresh_token_endpoint(
     jti = payload.get("jti")
     if jti is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "Malformed refresh token")
-    return await auth_service.rotate_refresh_token(db, user_id, jti)
+    return await auth_service.rotate_refresh_token(db, user_id, jti, payload.get("did"))
 
 
 @router.post("/logout")

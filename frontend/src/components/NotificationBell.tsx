@@ -4,6 +4,8 @@ import { useAuth } from "@/auth/AuthContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationsApi, type ResidentNotificationOut, type ResidentNotificationType } from "@/api/notifications";
 import { WalkInDecision } from "@/components/WalkInDecision";
+import { LoginRequestDecision } from "@/components/ManagerLoginRequests";
+import { LOGIN_REQUEST_STATUS_LABEL } from "@/api/staff";
 import { WALK_IN_STATUS_LABEL } from "@/api/visitors";
 
 /** Where tapping a notification takes the user, for the role they're
@@ -126,7 +128,29 @@ export function NotificationBell() {
                 <p className="px-3 py-3 text-xs text-navy-muted">No notifications yet.</p>
               )}
               {listQuery.data?.items.map((n) =>
-                n.walk_in_request_id ? (
+                n.login_request_id ? (
+                  <div
+                    key={n.id}
+                    className={`px-3 py-2 text-sm border-b border-line last:border-b-0 space-y-1.5 ${
+                      n.login_request_status === "PENDING" ? "bg-warning/10" : ""
+                    } ${n.is_read ? "text-navy-muted" : "text-ink font-medium"}`}
+                  >
+                    <p>{n.title}</p>
+                    <p className="text-xs font-normal text-navy-muted">{n.message}</p>
+                    {n.login_request_status === "PENDING" && (activeRole === "ADMIN" || activeRole === "SUB_ADMIN") ? (
+                      <LoginRequestDecision
+                        requestId={n.login_request_id}
+                        onDone={() => { if (!n.is_read) markRead.mutate(n.id); }}
+                      />
+                    ) : n.login_request_status === "PENDING" ? (
+                      <p className="text-xs font-normal text-navy-muted">Switch to the Admin/Sub-admin view to answer.</p>
+                    ) : (
+                      n.login_request_status && (
+                        <p className="text-xs font-medium text-navy">{LOGIN_REQUEST_STATUS_LABEL[n.login_request_status]}</p>
+                      )
+                    )}
+                  </div>
+                ) : n.walk_in_request_id ? (
                   <div
                     key={n.id}
                     className={`px-3 py-2 text-sm border-b border-line last:border-b-0 space-y-1.5 ${
