@@ -12,5 +12,14 @@ import { QueryClient } from "@tanstack/react-query";
 export const queryClient = new QueryClient({
   defaultOptions: {
     queries: { retry: 1, staleTime: 30_000 },
+    // Run writes even when the device says it's offline (user-requested
+    // fix). React Query's default ("online") pauses a mutation until the
+    // connection returns, so the API helpers never got the network error
+    // that sends a write to offlineQueue.ts: the button sat on "Please
+    // wait…", nothing showed it was saved, and closing the app lost it.
+    // Now the offline-capable writes (complaints, payments, bookings,
+    // visitor pre-approve) land in the IndexedDB outbox and sync later,
+    // and any other write fails straight away with its error message.
+    mutations: { networkMode: "always" },
   },
 });

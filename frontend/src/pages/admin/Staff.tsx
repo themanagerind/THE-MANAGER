@@ -191,8 +191,18 @@ function AssignTaskModal({ manager, onClose }: { manager: StaffOut; onClose: () 
     onError: (e) => setError(apiErrorMessage(e, "Couldn't add this task.")),
   });
 
+  // A newly typed task is saved and assigned in one go (user-requested) —
+  // it used to need "Add" first, and "Assign" stayed disabled until then.
+  const typedTitle = newTaskTitle.trim();
   const assign = useMutation({
-    mutationFn: () => managerTodosApi.assign(manager.id, taskSuggestionId, taskDate),
+    mutationFn: async () => {
+      let suggestionId = taskSuggestionId;
+      if (typedTitle) {
+        suggestionId = (await managerTodosApi.addTaskSuggestion(typedTitle)).data.id;
+        void queryClient.invalidateQueries({ queryKey: ["admin", "task-suggestions"] });
+      }
+      return managerTodosApi.assign(manager.id, suggestionId, taskDate);
+    },
     onSuccess: onClose,
     onError: (e) => setError(apiErrorMessage(e, "Couldn't assign this task.")),
   });
@@ -255,7 +265,7 @@ function AssignTaskModal({ manager, onClose }: { manager: StaffOut; onClose: () 
 
         <div className="flex justify-end gap-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button loading={assign.isPending} disabled={!taskSuggestionId || !taskDate} onClick={() => assign.mutate()}>
+          <Button loading={assign.isPending} disabled={(!taskSuggestionId && !typedTitle) || !taskDate} onClick={() => assign.mutate()}>
             Assign
           </Button>
         </div>
@@ -305,8 +315,18 @@ function DailyTasksModal({ manager, onClose }: { manager: StaffOut; onClose: () 
     onError: (e) => setError(apiErrorMessage(e, "Couldn't add this task.")),
   });
 
+  // A task typed but not yet "Add"-ed is saved too, instead of being
+  // silently dropped when Save is pressed.
   const save = useMutation({
-    mutationFn: () => managerTodosApi.setDailyTasks(manager.id, [...checked]),
+    mutationFn: async () => {
+      const ids = new Set(checked);
+      const typed = newTaskTitle.trim();
+      if (typed) {
+        ids.add((await managerTodosApi.addTaskSuggestion(typed)).data.id);
+        void queryClient.invalidateQueries({ queryKey: ["admin", "task-suggestions"] });
+      }
+      return managerTodosApi.setDailyTasks(manager.id, [...ids]);
+    },
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ["admin", "daily-tasks", manager.id] });
       onClose();

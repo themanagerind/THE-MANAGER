@@ -47,7 +47,7 @@ self.addEventListener("push", (event) => {
           { action: "deny", title: "Deny" },
         ];
       }
-      await self.registration.showNotification(data.title || "Housing Society Manager", options);
+      await self.registration.showNotification(data.title || "THE MANAGER", options);
     })()
   );
 });
