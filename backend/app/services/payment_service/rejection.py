@@ -9,7 +9,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.security import CurrentUser
 from app.models.enums import PaymentAuditAction, PaymentStatus, Role
-from app.models.payments import Payment, PaymentAuditLog
+from app.models.payments import MaintenanceDue, Payment, PaymentAuditLog
+from app.services import notification_service
 from app.services.scope_service import subadmin_has_scope_over_property
 
 
@@ -50,6 +51,12 @@ async def reject_payment(
             performed_by=approver.user_id,
         )
     )
+    due = await db.get(MaintenanceDue, payment.maintenance_due_id)
+    if due is not None:
+        await notification_service.notify_payment_decided(
+            db, society_id, payment.resident_id, due.id, float(payment.amount), due.billing_month,
+            approved=False, reason=rejection_reason,
+        )
     await db.commit()
     await db.refresh(payment)
     return payment

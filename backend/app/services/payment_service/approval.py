@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.security import CurrentUser
 from app.models.enums import PaymentAuditAction, PaymentStatus, Role
 from app.models.payments import MaintenanceDue, Payment, PaymentAuditLog
+from app.services import notification_service
 from app.services.payment_service._finalize import finalize_paid
 from app.services.scope_service import subadmin_has_scope_over_property
 
@@ -47,6 +48,9 @@ async def approve_payment(
             new_status=PaymentStatus.PAID.value,
             performed_by=approver.user_id,
         )
+    )
+    await notification_service.notify_payment_decided(
+        db, society_id, payment.resident_id, due.id, float(payment.amount), due.billing_month, approved=True
     )
     await db.commit()
     await db.refresh(payment)

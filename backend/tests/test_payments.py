@@ -1231,3 +1231,93 @@ async def test_due_shows_payment_waiting_for_approval(
     assert (await client.post(f"/api/v1/payments/{resp.json()['id']}/approve", headers=admin_headers)).status_code == 200
     row = next(d for d in (await client.get(url, headers=headers)).json() if d["id"] == str(due.id))
     assert (row["status"], row["has_pending_payment"]) == ("PAID", False)
+
+
+async def _submit_manual_payment(client: AsyncClient, due_id, headers) -> str:
+    resp = await client.post(
+        "/api/v1/payments",
+        json={
+            "maintenance_due_id": str(due_id), "payment_method": "MANUAL_CASH", "idempotency_key": str(uuid.uuid4()),
+            "proof_type": "CASH_RECEIPT", "proof_file_url": "payment-proofs/x.png",
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    return resp.json()["id"]
+
+
+async def _resident_notes(client: AsyncClient, headers) -> list[dict]:
+    resp = await client.get("/api/v1/notifications/mine", headers=headers)
+    assert resp.status_code == 200, resp.text
+    return resp.json()["items"]
+
+
+async def test_resident_is_notified_when_payment_is_approved(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Business test finding (user-requested): approving a payment used to
+    tell the Resident nothing."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop, resident = await _seed_resident_with_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    payment_id = await _submit_manual_payment(client, due.id, headers)
+    assert await _resident_notes(client, headers) == []
+
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    assert (await client.post(f"/api/v1/payments/{payment_id}/approve", headers=admin_headers)).status_code == 200
+
+    notes = await _resident_notes(client, headers)
+    assert [n["type"] for n in notes] == ["PAYMENT_APPROVED"]
+    assert notes[0]["related_due_id"] == str(due.id)
+    assert "₹1,500" in notes[0]["message"] and "approved" in notes[0]["message"]
+    assert date.today().strftime("%b %Y") in notes[0]["message"]
+
+
+async def test_resident_is_notified_with_reason_when_payment_is_rejected(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop, resident = await _seed_resident_with_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=2500.0)
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    payment_id = await _submit_manual_payment(client, due.id, headers)
+
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/{payment_id}/reject", json={"rejection_reason": "Receipt unclear"}, headers=admin_headers
+    )
+    assert resp.status_code == 200, resp.text
+
+    notes = await _resident_notes(client, headers)
+    assert [n["type"] for n in notes] == ["PAYMENT_REJECTED"]
+    assert "Receipt unclear" in notes[0]["message"] and "₹2,500" in notes[0]["message"]
+    assert notes[0]["related_due_id"] == str(due.id)
+
+
+async def test_failed_payment_decision_sends_no_notification(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """A refused decision (already decided, or another society's Admin)
+    must not leave a stray notification behind."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    other = two_societies_with_admins["b"]
+    prop, resident = await _seed_resident_with_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id)
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    payment_id = await _submit_manual_payment(client, due.id, headers)
+
+    other_headers = auth_headers(other["admin_id"], other["society_id"], Role.ADMIN, [Role.ADMIN])
+    assert (await client.post(f"/api/v1/payments/{payment_id}/approve", headers=other_headers)).status_code == 404
+    assert await _resident_notes(client, headers) == []
+
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    assert (await client.post(f"/api/v1/payments/{payment_id}/approve", headers=admin_headers)).status_code == 200
+    again = await client.post(
+        f"/api/v1/payments/{payment_id}/reject", json={"rejection_reason": "late"}, headers=admin_headers
+    )
+    assert again.status_code == 409
+    assert [n["type"] for n in await _resident_notes(client, headers)] == ["PAYMENT_APPROVED"]

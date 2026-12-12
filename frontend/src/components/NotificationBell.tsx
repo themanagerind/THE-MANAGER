@@ -18,6 +18,8 @@ const TARGETS: Record<string, Partial<Record<ResidentNotificationType, string>>>
     COMPLAINT_ASSIGNED: "/resident/complaints",
     COMPLAINT_STATUS_CHANGED: "/resident/complaints",
     AMENITY_BOOKING_DECIDED: "/resident/amenities",
+    PAYMENT_APPROVED: "/resident/dues",
+    PAYMENT_REJECTED: "/resident/dues",
   },
   SUB_ADMIN: {
     COMPLAINT_ASSIGNED: "/subadmin/complaints",

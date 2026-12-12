@@ -211,6 +211,41 @@ async def notify_expense_bill_decided(
     spawn_background(_push_notification(manager_id, "EXPENSE_BILL_DECIDED", title, message))
 
 
+def _rupees(amount: float) -> str:
+    return f"{amount:,.2f}".removesuffix(".00")
+
+
+async def notify_payment_decided(
+    db: AsyncSession,
+    society_id: uuid.UUID,
+    resident_id: uuid.UUID,
+    due_id: uuid.UUID,
+    amount: float,
+    billing_month: date,
+    approved: bool,
+    reason: str | None = None,
+) -> None:
+    """User-requested (business test finding): approving or rejecting a
+    Resident's maintenance payment sent them nothing — a rejection (and
+    its reason) was only discovered by opening the Dues page. Caller
+    (payment_service approval/rejection) commits."""
+    month = billing_month.strftime("%b %Y")
+    if approved:
+        ntype, title = NotificationType.PAYMENT_APPROVED, "Payment approved"
+        message = f"Your payment of ₹{_rupees(amount)} for {month} maintenance was approved."
+    else:
+        ntype, title = NotificationType.PAYMENT_REJECTED, "Payment rejected"
+        message = f"Your payment of ₹{_rupees(amount)} for {month} maintenance was rejected"
+        message += f": {reason}. Please pay again." if reason else ". Please pay again."
+    db.add(
+        ResidentNotification(
+            society_id=society_id, resident_id=resident_id, type=ntype,
+            title=title, message=message, related_due_id=due_id, created_at=datetime.now(timezone.utc),
+        )
+    )
+    spawn_background(_push_notification(resident_id, ntype.value, title, message))
+
+
 async def _same_person_accounts(db: AsyncSession, user_id: uuid.UUID) -> list[User]:
     """The caller's own account plus every other active society account on
     the same mobile (same verified person, user-requested multi-society
