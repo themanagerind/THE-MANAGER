@@ -5,13 +5,17 @@
 # platform (ECS, Cloud Run, k8s, etc.) would use these same two images
 # with its own orchestration instead of this file.
 #
-# Required before `docker compose -f docker-compose.prod.yml up -d --build`:
+# Required before `docker compose --env-file .env.prod -f docker-compose.prod.yml up -d --build`:
 #   1. Copy .env.prod.example to .env.prod and fill in real values
 #      (JWT_SECRET_KEY especially — generate with `openssl rand -hex 32`).
+#      Keep the --env-file .env.prod flag on every compose command: the
+#      ${...} values in this file (POSTGRES_PASSWORD, the frontend build
+#      args) are read from it — without the flag Compose only looks in a
+#      file named plain .env and they come out empty.
 #   2. Run migrations once against the postgres service before routing
 #      traffic to the backend — see backend/Dockerfile's comment on why
 #      this isn't done automatically on container start:
-#        docker compose -f docker-compose.prod.yml run --rm backend \
+#        docker compose --env-file .env.prod -f docker-compose.prod.yml run --rm backend \
 #          alembic upgrade head
 services:
   postgres:
@@ -54,7 +58,14 @@ services:
         condition: service_healthy
 
   frontend:
-    build: ./frontend
+    build:
+      context: ./frontend
+      # Baked into the JS bundle at build time (see frontend/Dockerfile) —
+      # read from .env.prod via --env-file (header above). The public key
+      # must be the same one as the backend's WEB_PUSH_VAPID_PUBLIC_KEY.
+      args:
+        VITE_WEB_PUSH_VAPID_PUBLIC_KEY: ${WEB_PUSH_VAPID_PUBLIC_KEY:-}
+        VITE_SHOWCASE_BASE_URL: ${VITE_SHOWCASE_BASE_URL:-}
     restart: unless-stopped
     ports:
       - "80:80"
