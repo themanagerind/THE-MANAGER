@@ -51,6 +51,13 @@ class AmenityBookingOut(BaseModel):
     status: BookingStatus
     approved_by: uuid.UUID | None
     created_at: datetime
+    # User-requested: the Admin's bookings list only showed date/time/status,
+    # so it wasn't possible to tell what was being approved. Filled in by
+    # amenity_service.bookings_out.
+    amenity_name: str | None = None
+    property_house_number: str | None = None
+    location_name: str | None = None
+    resident_name: str | None = None
 
     model_config = {"from_attributes": True}
 

@@ -152,3 +152,20 @@ async def test_recent_pending_request_is_not_expired_early(
 
     resp = await client.get(f"/api/v1/visitors/walk-in/{request['id']}", headers=guard_headers)
     assert resp.json()["status"] == "PENDING"
+
+
+@pytest.mark.parametrize(("house_type", "word"), [("FLAT", "Flat"), ("BUNGALOW", "House")])
+async def test_walk_in_message_says_house_or_flat(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, house_type, word
+):
+    """User-requested: a Row/House (bungalow) society's walk-in
+    notification said "Flat B-2" — it should say "House B-2"."""
+    from app.models.enums import HouseType
+
+    prop, resident_headers, guard_headers = await _setup(db_session, two_societies_with_admins, "9300000191")
+    prop.house_type = HouseType(house_type)
+    await db_session.commit()
+    await _walk_in(client, guard_headers, prop.house_number, "Courier")
+    items = (await client.get("/api/v1/notifications/mine", headers=resident_headers)).json()["items"]
+    message = next(n["message"] for n in items if n["type"] == "VISITOR_WALK_IN_REQUEST")
+    assert f"({word} {prop.house_number})" in message

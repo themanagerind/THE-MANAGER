@@ -58,11 +58,22 @@ export function ResidentDues() {
                   `₹${d.amount.toLocaleString("en-IN")}`
                 ),
             },
-            { header: "Status", render: (d) => <Badge status={d.status}>{d.status}</Badge> },
+            {
+              header: "Status",
+              render: (d) =>
+                d.has_pending_payment ? (
+                  <div>
+                    <Badge status="PENDING_APPROVAL">Waiting for approval</Badge>
+                    <p className="text-xs text-navy-muted mt-1">Your payment was sent — the Admin/Sub-admin will approve it.</p>
+                  </div>
+                ) : (
+                  <Badge status={d.status}>{d.status}</Badge>
+                ),
+            },
             {
               header: "",
               render: (d) =>
-                d.status === "PENDING" ? (
+                d.status === "PENDING" && !d.has_pending_payment ? (
                   <Button variant="secondary" onClick={() => setPayingDue(d)}>
                     Pay
                   </Button>

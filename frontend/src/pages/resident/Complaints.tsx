@@ -9,6 +9,8 @@ import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
 import { Input } from "@/components/Input";
 import { PropertySelector } from "@/components/PropertySelector";
+import { ComplaintRatingCell } from "@/components/ComplaintRating";
+import { reportsApi } from "@/api/reports";
 
 const CATEGORIES = ["Plumbing", "Electrical", "Cleanliness", "Security", "Parking", "Other"];
 
@@ -21,6 +23,13 @@ export function ResidentComplaints() {
     queryKey: ["complaints", "mine"],
     queryFn: () => complaintsApi.list().then((r) => r.data),
   });
+  // Rating lives here too (user-requested) — it used to be only inside
+  // Reports, where Residents didn't think to look.
+  const rateableQuery = useQuery({
+    queryKey: ["reports", "rateable-complaints"],
+    queryFn: () => reportsApi.rateableComplaints().then((r) => r.data),
+  });
+  const rateable = new Map((rateableQuery.data ?? []).map((c) => [c.complaint_id, c]));
 
   return (
     <div className="space-y-4">
@@ -42,6 +51,13 @@ export function ResidentComplaints() {
             { header: "Category", render: (c) => c.category },
             { header: "Status", render: (c) => <Badge status={c.status}>{c.status.replace("_", " ")}</Badge> },
             { header: "Raised", render: (c) => new Date(c.created_at).toLocaleDateString("en-IN") },
+            {
+              header: "Your rating",
+              render: (c) => {
+                const item = rateable.get(c.id);
+                return item ? <ComplaintRatingCell item={item} /> : <span className="text-xs text-navy-muted">—</span>;
+              },
+            },
           ]}
           rows={complaintsQuery.data}
         />

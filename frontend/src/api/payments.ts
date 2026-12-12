@@ -36,6 +36,8 @@ export interface MaintenanceDueOut {
   manual_settlement_payer_name?: string | null;
   manual_settlement_payer_mobile?: string | null;
   manually_settled_by_name?: string | null;
+  /** A submitted payment for this due is waiting for Admin/Sub-admin approval. */
+  has_pending_payment?: boolean;
 }
 
 /** Manager's Wing/Row outstanding-dues view — one row per still-PENDING

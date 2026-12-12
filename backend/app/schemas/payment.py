@@ -76,6 +76,10 @@ class MaintenanceDueOut(BaseModel):
     manual_settlement_payer_name: str | None = None
     manual_settlement_payer_mobile: str | None = None
     manually_settled_by_name: str | None = None
+    # True while a submitted payment for this due waits for Admin/Sub-admin
+    # approval — the Resident's screen shows "Waiting for approval"
+    # instead of another Pay button (user-requested).
+    has_pending_payment: bool = False
 
 
 class MarkDuePaidManuallyIn(BaseModel):

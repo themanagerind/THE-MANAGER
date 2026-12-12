@@ -1197,3 +1197,37 @@ async def test_manual_settlement_payer_hidden_from_manager(
     assert row["manual_settlement_payer_mobile"] is None
     assert row["manual_settlement_note"] is None
     assert row["manually_settled_by_name"] is None
+
+
+async def test_due_shows_payment_waiting_for_approval(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: after a Resident paid, the bill still looked unpaid
+    with another Pay button. has_pending_payment drives "Waiting for
+    approval" on their screen until the payment is approved."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop, resident = await _seed_resident_with_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    url = f"/api/v1/payments/maintenance-dues/by-property/{prop.id}"
+
+    row = next(d for d in (await client.get(url, headers=headers)).json() if d["id"] == str(due.id))
+    assert row["has_pending_payment"] is False
+
+    resp = await client.post(
+        "/api/v1/payments",
+        json={
+            "maintenance_due_id": str(due.id), "payment_method": "MANUAL_CASH", "idempotency_key": str(uuid.uuid4()),
+            "proof_type": "CASH_RECEIPT", "proof_file_url": "payment-proofs/x.png",
+        },
+        headers=headers,
+    )
+    assert resp.status_code == 200, resp.text
+    row = next(d for d in (await client.get(url, headers=headers)).json() if d["id"] == str(due.id))
+    assert (row["status"], row["has_pending_payment"]) == ("PENDING", True)
+
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    assert (await client.post(f"/api/v1/payments/{resp.json()['id']}/approve", headers=admin_headers)).status_code == 200
+    row = next(d for d in (await client.get(url, headers=headers)).json() if d["id"] == str(due.id))
+    assert (row["status"], row["has_pending_payment"]) == ("PAID", False)

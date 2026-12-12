@@ -11,6 +11,7 @@ import { Input } from "@/components/Input";
 import { PropertySelector } from "@/components/PropertySelector";
 import { AuthenticatedImage } from "@/components/AuthenticatedImage";
 import { WalkInDecision } from "@/components/WalkInDecision";
+import { societiesApi } from "@/api/societies";
 
 /** Walk-in visitors waiting at the gate for this Resident's flat(s), with
  * Allow/Deny — user-requested backup for a missed push or bell, so a
@@ -22,6 +23,11 @@ function WaitingAtGate() {
     queryFn: () => visitorsApi.pendingWalkIns().then((r) => r.data),
     refetchInterval: 10_000,
   });
+  const societyQuery = useQuery({
+    queryKey: ["reports", "society-me"],
+    queryFn: () => societiesApi.me().then((r) => r.data),
+  });
+  const unitWord = societyQuery.data?.structure_type === "BUNGALOW" ? "House" : "Flat";
   const items = pendingQuery.data ?? [];
   if (items.length === 0) return null;
 
@@ -41,7 +47,7 @@ function WaitingAtGate() {
           <div className="min-w-0 flex-1">
             <p className="font-medium text-ink">{w.visitor_name}</p>
             <p className="text-xs text-navy-muted">
-              Flat {w.property_house_number} · {new Date(w.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+              {unitWord} {w.property_house_number} · {new Date(w.created_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
               {w.visitor_mobile ? ` · ${w.visitor_mobile}` : ""}
             </p>
           </div>

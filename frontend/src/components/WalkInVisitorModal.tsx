@@ -45,6 +45,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
   });
   const selectedFlat = flatsQuery.data?.flats.find((f) => f.house_number === houseNumber) ?? null;
   const houseLabel = flatsQuery.data?.structure_type === "BUNGALOW" ? "House number" : "Flat number";
+  const unitWord = flatsQuery.data?.structure_type === "BUNGALOW" ? "House" : "Flat";
 
   const createMutation = useMutation({
     mutationFn: () =>
@@ -167,7 +168,7 @@ export function WalkInVisitorModal({ open, onClose }: { open: boolean; onClose: 
       {request && (
         <div className="space-y-4">
           <p className="text-sm">
-            <span className="font-medium">{request.visitor_name}</span> — Flat {request.property_house_number}
+            <span className="font-medium">{request.visitor_name}</span> — {unitWord} {request.property_house_number}
           </p>
           <p className="text-xs text-navy-muted">Logged at {new Date(request.created_at).toLocaleString("en-IN")}</p>
           <p className={`text-sm ${request.status === "ALLOWED" ? "text-success" : request.status === "DENIED" ? "text-danger" : "text-navy-muted"}`}>

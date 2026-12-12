@@ -21,6 +21,15 @@ export interface AmenityBookingOut {
   end_time: string;
   status: BookingStatus;
   created_at: string;
+  amenity_name?: string | null;
+  property_house_number?: string | null;
+  location_name?: string | null;
+  resident_name?: string | null;
+}
+
+/** "07:00:00" → "07:00" for display. */
+export function bookingTime(b: Pick<AmenityBookingOut, "start_time" | "end_time">): string {
+  return `${b.start_time.slice(0, 5)}–${b.end_time.slice(0, 5)}`;
 }
 
 export interface BookingCreateInput {

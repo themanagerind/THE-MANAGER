@@ -72,7 +72,7 @@ async def create_booking(
         db, current.society_id, current.user_id, body.amenity_id, body.property_id,
         body.booking_date, body.start_time, body.end_time, body.idempotency_key,
     )
-    return AmenityBookingOut.model_validate(booking)
+    return (await amenity_service.bookings_out(db, [booking]))[0]
 
 
 @router.get("/bookings", response_model=Page[AmenityBookingOut])
@@ -103,7 +103,8 @@ async def list_bookings(
         bookings = scoped[pagination.skip : pagination.skip + pagination.limit]
     else:
         bookings, total = await amenity_service.list_bookings(db, current.society_id, pagination.skip, pagination.limit)
-    return Page(items=[AmenityBookingOut.model_validate(b) for b in bookings], total=total, skip=pagination.skip, limit=pagination.limit)
+    items = await amenity_service.bookings_out(db, list(bookings))
+    return Page(items=items, total=total, skip=pagination.skip, limit=pagination.limit)
 
 
 @router.post("/bookings/{booking_id}/decision", response_model=AmenityBookingOut)
@@ -117,4 +118,4 @@ async def decide_booking(
     booking = await amenity_service.decide_booking(
         db, current.society_id, current.user_id, current.active_role, booking_id, body.approve
     )
-    return AmenityBookingOut.model_validate(booking)
+    return (await amenity_service.bookings_out(db, [booking]))[0]
