@@ -7,7 +7,9 @@ import type { ComplaintStatus, LocationType } from "@/types/enums";
 export interface MaintenanceSummaryOut {
   properties_count: number;
   total_billed: number;
+  /** Includes late-payment penalties collected; penalty_collected is how much of it. */
   total_collected: number;
+  penalty_collected?: number;
   total_pending: number;
   overdue_count: number;
   total_overdue_amount: number;
@@ -184,3 +186,9 @@ export const reportsApi = {
       params: { skip, limit },
     }),
 };
+
+/** Note under "Collected": how much of it was late-payment penalty. */
+export function collectedPenaltyNote(summary: { penalty_collected?: number }): string | undefined {
+  const penalty = summary.penalty_collected ?? 0;
+  return penalty > 0 ? `Includes ₹${penalty.toLocaleString("en-IN")} penalty` : undefined;
+}

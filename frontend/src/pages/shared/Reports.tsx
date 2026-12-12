@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { reportsApi, type ManagerPerformanceOut, type ComplaintForRatingOut } from "@/api/reports";
+import { collectedPenaltyNote, reportsApi, type ManagerPerformanceOut, type ComplaintForRatingOut } from "@/api/reports";
 import { societiesApi } from "@/api/societies";
 import { complaintsApi } from "@/api/complaints";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
@@ -13,11 +13,12 @@ const ALL_REPORTS = {
   show_income_balance: true, show_manager_performance: true,
 };
 
-function StatTile({ label, value }: { label: string; value: string | number }) {
+function StatTile({ label, value, note }: { label: string; value: string | number; note?: string }) {
   return (
     <div className="border border-line rounded p-4 bg-white">
       <p className="text-2xl font-semibold text-navy">{value}</p>
       <p className="text-sm text-navy-muted mt-1">{label}</p>
+      {note && <p className="text-xs text-navy-muted mt-0.5">{note}</p>}
     </div>
   );
 }
@@ -103,7 +104,11 @@ export function ReportsPage({
         {maintenanceQuery.data && (
           <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
             <StatTile label="Total billed" value={`₹${maintenanceQuery.data.total_billed.toLocaleString("en-IN")}`} />
-            <StatTile label="Collected" value={`₹${maintenanceQuery.data.total_collected.toLocaleString("en-IN")}`} />
+            <StatTile
+              label="Collected"
+              value={`₹${maintenanceQuery.data.total_collected.toLocaleString("en-IN")}`}
+              note={collectedPenaltyNote(maintenanceQuery.data)}
+            />
             <StatTile label="Pending" value={`₹${maintenanceQuery.data.total_pending.toLocaleString("en-IN")}`} />
             <StatTile
               label="Overdue (with penalty)"

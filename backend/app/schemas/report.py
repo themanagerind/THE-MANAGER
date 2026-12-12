@@ -19,7 +19,12 @@ from app.models.enums import ComplaintStatus, EntrySource, EntryType, LocationTy
 class MaintenanceSummaryOut(BaseModel):
     properties_count: int
     total_billed: float
+    # Includes late-payment penalties actually collected (user-requested);
+    # penalty_collected says how much of it was penalty, for the note
+    # shown under "Collected". collection_rate_percent stays on bill
+    # amounts only, so it can't go past 100%.
     total_collected: float
+    penalty_collected: float = 0.0
     total_pending: float
     overdue_count: int
     total_overdue_amount: float

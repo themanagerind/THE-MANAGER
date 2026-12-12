@@ -807,6 +807,20 @@ async def test_payment_submission_folds_in_accrued_penalty(
     wallet = (await db_session.execute(select(Wallet).where(Wallet.resident_id == resident.id))).scalar_one()
     assert float(wallet.balance) == 2300.0  # full total credited, not just the base amount
 
+    # The PAID bill keeps showing the penalty that was actually collected
+    # (it used to drop to 0 once the due stopped being PENDING).
+    rows = (await client.get(f"/api/v1/payments/maintenance-dues/by-property/{prop.id}", headers=headers)).json()
+    row = next(d for d in rows if d["id"] == str(due.id))
+    assert row["status"] == "PAID"
+    assert row["penalty_amount"] == 300.0
+    assert row["total_amount"] == 2300.0
+
+    # ...and that collected penalty can't be "waived" after the fact.
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(f"/api/v1/payments/maintenance-dues/{due.id}/waive-penalty", headers=admin_headers)
+    assert resp.status_code == 409
+
 
 async def test_admin_can_waive_penalty_and_stops_further_accrual(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
@@ -930,7 +944,7 @@ async def test_admin_can_mark_vacant_property_due_paid_manually(
     headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH", "note": "Collected from owner at the gate"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": " Ravi Sharma ", "payer_mobile": "9876543210", "note": "Collected from owner at the gate"},
         headers=headers,
     )
     assert resp.status_code == 200
@@ -940,6 +954,9 @@ async def test_admin_can_mark_vacant_property_due_paid_manually(
     assert body["manually_settled_at"] is not None
     assert body["manual_settlement_method"] == "MANUAL_CASH"
     assert body["manual_settlement_note"] == "Collected from owner at the gate"
+    assert body["manual_settlement_payer_name"] == "Ravi Sharma"
+    assert body["manual_settlement_payer_mobile"] == "9876543210"
+    assert body["manually_settled_by_name"]
 
     await db_session.refresh(due)
     assert due.status == MaintenanceDueStatus.PAID
@@ -952,6 +969,7 @@ async def test_admin_can_mark_vacant_property_due_paid_manually(
     assert entry.source == EntrySource.VACANT_DUE_SETTLEMENT
     assert entry.entry_type == "INCOME"
     assert float(entry.amount) == 1500.0
+    assert entry.description.startswith(prop.house_number) and "paid by Ravi Sharma" in entry.description
 
     # No Payment row was created — this never touches the Resident flow.
     payments = (
@@ -974,7 +992,7 @@ async def test_manual_settlement_folds_in_accrued_penalty(
     headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 200
@@ -985,6 +1003,13 @@ async def test_manual_settlement_folds_in_accrued_penalty(
         )
     ).scalar_one()
     assert float(entry.amount) == 1100.0  # 1000 base + 4 * 25 penalty
+
+    # Dues page shows what was collected, not ₹1000 with a ₹0 penalty.
+    assert resp.json()["penalty_amount"] == 100.0
+    assert resp.json()["total_amount"] == 1100.0
+    listed = (await client.get("/api/v1/payments/maintenance-dues", headers=headers)).json()
+    row = next(d for d in listed if d["id"] == str(due.id))
+    assert (row["status"], row["penalty_amount"], row["total_amount"]) == ("PAID", 100.0, 1100.0)
 
 
 async def test_manual_settlement_rejected_when_property_has_active_resident(
@@ -998,7 +1023,7 @@ async def test_manual_settlement_rejected_when_property_has_active_resident(
     headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 409
@@ -1015,14 +1040,14 @@ async def test_manual_settlement_rejected_when_due_already_paid(
     headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 200
 
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 409
@@ -1039,7 +1064,7 @@ async def test_manual_settlement_rejects_non_manual_payment_method(
     headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MOCK_ONLINE"},
+        json={"payment_method": "MOCK_ONLINE", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 400
@@ -1062,7 +1087,7 @@ async def test_manual_settlement_is_admin_only(
     headers = auth_headers(user.id, society_id, role, [role])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 403
@@ -1080,7 +1105,7 @@ async def test_manual_settlement_is_society_scoped(
     headers = auth_headers(admin_b, society_b, Role.ADMIN, [Role.ADMIN])
     resp = await client.post(
         f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-        json={"payment_method": "MANUAL_CASH"},
+        json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
         headers=headers,
     )
     assert resp.status_code == 404
@@ -1104,10 +1129,71 @@ async def test_manual_settlement_is_rate_limited(
         due = await _seed_due(db_session, society_id, prop.id, amount=100.0)
         resp = await client.post(
             f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
-            json={"payment_method": "MANUAL_CASH"},
+            json={"payment_method": "MANUAL_CASH", "payer_name": "Owner Sharma"},
             headers=headers,
         )
         statuses.append(resp.status_code)
 
     assert statuses.count(200) == 20
     assert statuses[-1] == 429
+
+
+@pytest.mark.parametrize("body", [
+    {"payment_method": "MANUAL_CASH"},
+    {"payment_method": "MANUAL_CASH", "payer_name": "   "},
+    {"payment_method": "MANUAL_CASH", "payer_name": "Ravi", "payer_mobile": "12345"},
+])
+async def test_manual_settlement_requires_who_paid(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins, body
+):
+    """User-requested: the name of whoever handed over the money is
+    required (mobile optional, but a real 10-digit number if given)."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+
+    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually", json=body, headers=headers,
+    )
+    assert resp.status_code == 422
+    await db_session.refresh(due)
+    assert due.status != MaintenanceDueStatus.PAID
+
+
+async def test_manual_settlement_payer_hidden_from_manager(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """Admin sees who paid and who recorded it; Manager's dues view is
+    property-level only, so the payer's name/mobile/note are blanked."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop = await _seed_vacant_property(db_session, society_id)
+    due = await _seed_due(db_session, society_id, prop.id, amount=1500.0)
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    resp = await client.post(
+        f"/api/v1/payments/maintenance-dues/{due.id}/mark-paid-manually",
+        json={"payment_method": "MANUAL_UPI", "payer_name": "Ravi Sharma", "payer_mobile": "9876543210", "note": "UPI ref 42"},
+        headers=admin_headers,
+    )
+    assert resp.status_code == 200
+
+    listed = (await client.get("/api/v1/payments/maintenance-dues", headers=admin_headers)).json()
+    row = next(d for d in listed if d["id"] == str(due.id))
+    assert row["manual_settlement_payer_name"] == "Ravi Sharma"
+    assert row["manually_settled_by_name"]
+
+    manager = User(society_id=society_id, full_name="Mgr", mobile=f"9{uuid.uuid4().hex[:9]}", status=UserStatus.ACTIVE)
+    db_session.add(manager)
+    await db_session.flush()
+    db_session.add(UserRole(user_id=manager.id, role=Role.MANAGER, assigned_at=datetime.now(timezone.utc)))
+    await db_session.commit()
+    mgr_headers = auth_headers(manager.id, society_id, Role.MANAGER, [Role.MANAGER])
+    rows = (await client.get(f"/api/v1/payments/maintenance-dues/by-property/{prop.id}", headers=mgr_headers)).json()
+    row = next(d for d in rows if d["id"] == str(due.id))
+    assert row["status"] == "PAID"
+    assert row["manual_settlement_payer_name"] is None
+    assert row["manual_settlement_payer_mobile"] is None
+    assert row["manual_settlement_note"] is None
+    assert row["manually_settled_by_name"] is None

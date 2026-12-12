@@ -100,6 +100,11 @@ class MaintenanceDue(Base, UUIDPKMixin):
         pg_enum(PaymentMethod, "payment_method_enum"), nullable=True
     )
     manual_settlement_note: Mapped[str | None] = mapped_column(String(255), nullable=True)
+    # Who actually handed over the money (user-requested) — settled_by
+    # above is only the Admin who recorded it. NULL on rows settled
+    # before migration 0044.
+    manual_settlement_payer_name: Mapped[str | None] = mapped_column(String(150), nullable=True)
+    manual_settlement_payer_mobile: Mapped[str | None] = mapped_column(String(15), nullable=True)
 
     __table_args__ = (
         CheckConstraint("amount >= 0", name="ck_maintenance_dues_amount_nonneg"),

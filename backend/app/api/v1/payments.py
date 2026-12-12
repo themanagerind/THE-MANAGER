@@ -44,7 +44,7 @@ async def generate_bills(
         db, current.society_id, body.occupied_amount, body.vacant_amount, body.billing_month,
         body.due_date, body.penalty_enabled, body.penalty_per_day,
     )
-    return [maintenance_service.due_out(d) for d in dues]
+    return await maintenance_service.dues_out(db, dues, show_payer=True)
 
 
 @router.get("/maintenance-dues", response_model=list[MaintenanceDueOut])
@@ -63,7 +63,7 @@ async def list_dues(
             d for d in dues
             if await subadmin_has_scope_over_property(db, current.user_id, d.property_id, current.society_id)
         ]
-    return [maintenance_service.due_out(d) for d in dues]
+    return await maintenance_service.dues_out(db, dues, show_payer=True)
 
 
 @router.get("/maintenance-dues/by-property/{property_id}", response_model=list[MaintenanceDueOut])
@@ -90,7 +90,9 @@ async def list_dues_for_property(
             status.HTTP_403_FORBIDDEN, "You are not an active Owner/Tenant of this property"
         )
     dues = await maintenance_service.list_dues_for_property(db, current.society_id, property_id)
-    return [maintenance_service.due_out(d) for d in dues]
+    return await maintenance_service.dues_out(
+        db, dues, show_payer=current.active_role in (Role.ADMIN, Role.SUB_ADMIN)
+    )
 
 
 @router.get("/maintenance-dues/by-location/{location_id}", response_model=list[MaintenanceDueByLocationOut])
@@ -117,7 +119,7 @@ async def waive_penalty(
     exception, not a toggle" shape as other one-way admin overrides in
     this app)."""
     due = await maintenance_service.waive_penalty(db, current.society_id, due_id, current.user_id)
-    return maintenance_service.due_out(due)
+    return (await maintenance_service.dues_out(db, [due], show_payer=True))[0]
 
 
 @router.post("/maintenance-dues/{due_id}/mark-paid-manually", response_model=MaintenanceDueOut)
@@ -134,8 +136,9 @@ async def mark_due_paid_manually(
     active Resident, who should use the normal payment flow instead."""
     due = await maintenance_service.mark_due_paid_manually(
         db, current.society_id, due_id, current.user_id, body.payment_method, body.note,
+        body.payer_name, body.payer_mobile,
     )
-    return maintenance_service.due_out(due)
+    return (await maintenance_service.dues_out(db, [due], show_payer=True))[0]
 
 
 @router.post("", response_model=PaymentOut)
