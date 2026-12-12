@@ -315,6 +315,11 @@ async def test_switch_to_a_society_not_yet_allowed_asks_and_keeps_session(client
     accounts = (await client.get("/api/v1/auth/my-accounts", headers=_bearer(tokens_a))).json()
     target_b = next(c for c in accounts if c["society_name"] == "Society B")
     assert target_b["needs_approval"] is True
+    # Counts are shown for the society this phone is allowed on, never for
+    # one it isn't allowed on yet.
+    own = next(c for c in accounts if c["society_name"] == "Society A")
+    assert (own["unread_count"], own["open_complaints"], own["open_todos"]) == (0, 0, 0)
+    assert (target_b["unread_count"], target_b["open_complaints"], target_b["open_todos"]) == (None, None, None)
     resp = await client.post(
         "/api/v1/auth/switch-account",
         json={"user_id": target_b["user_id"], "refresh_token": tokens_a["refresh_token"], "device_id": PHONE_1},

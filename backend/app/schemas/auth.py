@@ -52,8 +52,13 @@ class AccountChoice(BaseModel):
     # True for a Manager account whose login on this phone still needs the
     # Admin/Sub-admin to Allow it.
     needs_approval: bool = False
-    # GET /auth/my-accounts only: the account this session is logged into.
+    # GET /auth/my-accounts only: the account this session is logged into,
+    # and — for the "Switch society" menu / "My societies" page — what's
+    # waiting there. Left empty for a society this phone isn't allowed on.
     is_current: bool = False
+    unread_count: int | None = None
+    open_complaints: int | None = None
+    open_todos: int | None = None
 
 
 class TokenOut(BaseModel):
