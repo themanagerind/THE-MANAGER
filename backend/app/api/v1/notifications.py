@@ -16,6 +16,11 @@ from app.services import notification_service, visitor_service
 
 router = APIRouter(prefix="/notifications", tags=["notifications"])
 
+# Who has an in-app notification bell (user-requested: Managers and Admins
+# were sent notifications — e.g. an expense bill decision — but had no bell
+# to see them). Notifications are per user, whatever role they're viewing as.
+_BELL_ROLES = (Role.RESIDENT, Role.SUB_ADMIN, Role.ADMIN, Role.MANAGER)
+
 
 @router.post("/push-subscriptions", status_code=204)
 async def subscribe_push(
@@ -43,7 +48,7 @@ async def unsubscribe_push(
 @router.get("/mine", response_model=Page[ResidentNotificationOut])
 async def list_mine(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+    current: Annotated[CurrentUser, Depends(require_role(*_BELL_ROLES))],
     pagination: Annotated[Pagination, Depends(pagination_params)],
 ) -> Page[ResidentNotificationOut]:
     notifications, total = await notification_service.list_my_notifications(
@@ -67,7 +72,7 @@ async def list_mine(
 @router.get("/unread-count", response_model=UnreadCountOut)
 async def unread_count(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+    current: Annotated[CurrentUser, Depends(require_role(*_BELL_ROLES))],
 ) -> UnreadCountOut:
     count = await notification_service.unread_count(db, current.user_id)
     return UnreadCountOut(count=count)
@@ -77,7 +82,7 @@ async def unread_count(
 async def mark_read(
     notification_id: uuid.UUID,
     db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+    current: Annotated[CurrentUser, Depends(require_role(*_BELL_ROLES))],
 ) -> ResidentNotificationOut:
     notification = await notification_service.mark_read(db, current.user_id, notification_id)
     return ResidentNotificationOut.model_validate(notification)
@@ -86,7 +91,7 @@ async def mark_read(
 @router.post("/mark-all-read", response_model=UnreadCountOut)
 async def mark_all_read(
     db: Annotated[AsyncSession, Depends(get_db)],
-    current: Annotated[CurrentUser, Depends(require_role(Role.RESIDENT))],
+    current: Annotated[CurrentUser, Depends(require_role(*_BELL_ROLES))],
 ) -> UnreadCountOut:
     await notification_service.mark_all_read(db, current.user_id)
     return UnreadCountOut(count=await notification_service.unread_count(db, current.user_id))

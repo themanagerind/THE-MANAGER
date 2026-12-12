@@ -430,7 +430,13 @@ function CreateEntryModal({ onClose, onSuccess }: { onClose: () => void; onSucce
         {source === "SETTLE_BILL" ? (
           <PendingBillPicker
             billId={selectedBill?.id ?? ""}
-            onChange={(bill) => { setSelectedBill(bill); setAmount(bill ? String(bill.amount) : ""); }}
+            onChange={(bill) => {
+              setSelectedBill(bill);
+              setAmount(bill ? String(bill.amount) : "");
+              // Pre-filled so the ledger says what the bill was for (the entry's
+              // title is the heading); the Admin can edit it.
+              setDescription(bill ? bill.title + (bill.description ? ` — ${bill.description}` : "") : "");
+            }}
           />
         ) : null}
 

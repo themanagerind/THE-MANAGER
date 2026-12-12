@@ -222,14 +222,22 @@ async def test_resident_cannot_mark_another_residents_notification_read(
     assert resp.status_code == 404
 
 
-async def test_non_resident_cannot_access_notifications(
+async def test_guard_has_no_notification_bell(
     client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
 ):
+    """Residents, Sub-admins, Admins and Managers have a bell (user-requested:
+    Managers/Admins were sent notifications they couldn't see); a Security
+    Guard still doesn't."""
     admin_id = two_societies_with_admins["a"]["admin_id"]
     society_id = two_societies_with_admins["a"]["society_id"]
-    headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    assert (await client.get("/api/v1/notifications/mine", headers=admin_headers)).status_code == 200
 
-    resp = await client.get("/api/v1/notifications/mine", headers=headers)
+    from tests.test_visitors import _seed_guard
+
+    guard = await _seed_guard(db_session, society_id, "9300000777")
+    guard_headers = auth_headers(guard.id, society_id, Role.SECURITY_GUARD, [Role.SECURITY_GUARD])
+    resp = await client.get("/api/v1/notifications/mine", headers=guard_headers)
     assert resp.status_code == 403
 
 

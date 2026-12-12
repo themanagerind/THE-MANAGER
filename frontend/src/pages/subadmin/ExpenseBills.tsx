@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { expenseBillsApi, type ExpenseBillOut } from "@/api/expenseBills";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
+import { ExpenseDecisions } from "@/components/ExpenseDecisions";
 import { Table } from "@/components/Table";
 import { Button } from "@/components/Button";
 import { Modal } from "@/components/Modal";
@@ -24,9 +25,14 @@ export function SubAdminExpenseBills() {
     queryFn: () => expenseBillsApi.list().then((r) => r.data),
   });
 
+  const [approveError, setApproveError] = useState<string | null>(null);
   const approve = useMutation({
     mutationFn: (id: string) => expenseBillsApi.decide(id, "APPROVE"),
-    onSuccess: () => void queryClient.invalidateQueries({ queryKey: ["subadmin", "expense-bills"] }),
+    onSuccess: () => {
+      setApproveError(null);
+      void queryClient.invalidateQueries({ queryKey: ["subadmin", "expense-bills"] });
+    },
+    onError: (e) => setApproveError(apiErrorMessage(e, "Couldn't approve this bill.")),
   });
 
   return (
@@ -40,6 +46,7 @@ export function SubAdminExpenseBills() {
       {billsQuery.data && billsQuery.data.items.length === 0 && (
         <EmptyState title="No expense bills yet" description="Bills the Admin opens for approval show up here." />
       )}
+      {approveError && <p className="text-sm text-danger">{approveError}</p>}
       {billsQuery.data && billsQuery.data.items.length > 0 && (
         <Table<ExpenseBillOut>
           keyFor={(b) => b.id}
@@ -53,7 +60,14 @@ export function SubAdminExpenseBills() {
               render: (b) => (
                 <div className="flex gap-2 justify-end">
                   <Button variant="secondary" onClick={() => setDetailId(b.id)}>Details</Button>
-                  {b.status === "PENDING_APPROVAL" && (
+                  {/* Once this Sub-admin has decided, say so instead of showing
+                      buttons that would only be refused a second time. */}
+                  {b.my_decision && (
+                    <span className={`text-xs font-semibold self-center ${b.my_decision === "APPROVE" ? "text-success" : "text-danger"}`}>
+                      {b.my_decision === "APPROVE" ? "You approved" : "You rejected"}
+                    </span>
+                  )}
+                  {b.status === "PENDING_APPROVAL" && !b.my_decision && (
                     <>
                       <Button variant="secondary" onClick={() => setRejecting(b)}>Reject</Button>
                       <Button
@@ -116,6 +130,7 @@ function BillDetailModal({ id, onClose }: { id: string; onClose: () => void }) {
               <span>{detailQuery.data.approve_count} / {detailQuery.data.active_subadmin_count} (needs {detailQuery.data.approvals_needed})</span>
             </div>
           )}
+          <ExpenseDecisions decisions={detailQuery.data.decisions ?? []} />
           <div>
             <p className="text-navy-muted mb-1">Bill image</p>
             {detailQuery.data.bill.bill_image_key ? (
@@ -148,11 +163,11 @@ function RejectModal({
         <p className="text-xs text-navy-muted">
           A single REJECT is final for this bill (Section 23) — this can't be undone.
         </p>
-        <Input label="Reason (optional)" value={reason} onChange={(e) => setReason(e.target.value)} />
+        <Input label="Reason (required)" value={reason} onChange={(e) => setReason(e.target.value)} />
         {error && <p className="text-sm text-danger">{error}</p>}
         <div className="flex gap-2 justify-end pt-2">
           <Button variant="secondary" onClick={onClose}>Cancel</Button>
-          <Button variant="danger" loading={reject.isPending} onClick={() => reject.mutate()}>
+          <Button variant="danger" loading={reject.isPending} disabled={!reason.trim()} onClick={() => reject.mutate()}>
             Reject
           </Button>
         </div>

@@ -1,29 +1,51 @@
 import { useState } from "react";
 import { useNavigate } from "react-router-dom";
+import { useAuth } from "@/auth/AuthContext";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { notificationsApi, type ResidentNotificationOut, type ResidentNotificationType } from "@/api/notifications";
 import { WalkInDecision } from "@/components/WalkInDecision";
 import { WALK_IN_STATUS_LABEL } from "@/api/visitors";
 
-/** Where tapping a notification takes the Resident. */
-const TARGET_BY_TYPE: Partial<Record<ResidentNotificationType, string>> = {
-  MAINTENANCE_OVERDUE: "/resident/dues",
-  VISITOR_ENTERED: "/resident/visitors",
-  VISITOR_WALK_IN_REQUEST: "/resident/visitors",
-  COMPLAINT_ASSIGNED: "/resident/complaints",
-  COMPLAINT_STATUS_CHANGED: "/resident/complaints",
-  AMENITY_BOOKING_DECIDED: "/resident/amenities",
+/** Where tapping a notification takes the user, for the role they're
+ * viewing as. A type with no page for that role just closes the panel. */
+const TARGETS: Record<string, Partial<Record<ResidentNotificationType, string>>> = {
+  RESIDENT: {
+    MAINTENANCE_OVERDUE: "/resident/dues",
+    VISITOR_ENTERED: "/resident/visitors",
+    VISITOR_WALK_IN_REQUEST: "/resident/visitors",
+    COMPLAINT_ASSIGNED: "/resident/complaints",
+    COMPLAINT_STATUS_CHANGED: "/resident/complaints",
+    AMENITY_BOOKING_DECIDED: "/resident/amenities",
+  },
+  SUB_ADMIN: {
+    COMPLAINT_ASSIGNED: "/subadmin/complaints",
+    COMPLAINT_STATUS_CHANGED: "/subadmin/complaints",
+    EXPENSE_BILL_DECIDED: "/subadmin/expense-bills",
+  },
+  ADMIN: {
+    COMPLAINT_ASSIGNED: "/admin/complaints",
+    COMPLAINT_STATUS_CHANGED: "/admin/complaints",
+    AMENITY_BOOKING_DECIDED: "/admin/amenities",
+    EXPENSE_BILL_DECIDED: "/admin/expense-bills",
+    VISITOR_ENTERED: "/admin/visitors",
+  },
+  MANAGER: {
+    COMPLAINT_ASSIGNED: "/manager/complaints",
+    COMPLAINT_STATUS_CHANGED: "/manager/complaints",
+    EXPENSE_BILL_DECIDED: "/manager/expense-bills",
+  },
 };
 
 /**
- * Resident-only bell icon — Phase 1 in-app notifications (user-
- * requested). Fetched when the panel opens (plus the unread badge on
+ * In-app notification bell — Residents, Sub-admins, Admins and Managers
+ * (user-requested: the last two were sent notifications they couldn't see). Fetched when the panel opens (plus the unread badge on
  * mount). A walk-in "Visitor at the gate" notification shows Allow/Deny
  * right here while it's still waiting (user-requested: the bell used to
  * say "Open to Allow or Deny" with nothing to press), and the open panel
  * refreshes every 15s so its status stays current.
  */
 export function NotificationBell() {
+  const { activeRole } = useAuth();
   const [open, setOpen] = useState(false);
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -57,7 +79,8 @@ export function NotificationBell() {
   function handleClickNotification(n: ResidentNotificationOut) {
     if (!n.is_read) markRead.mutate(n.id);
     setOpen(false);
-    navigate(TARGET_BY_TYPE[n.type] ?? "/resident");
+    const target = TARGETS[activeRole ?? ""]?.[n.type];
+    if (target) navigate(target);
   }
 
   const count = countQuery.data ?? 0;
@@ -112,7 +135,9 @@ export function NotificationBell() {
                   >
                     <p>{n.title}</p>
                     <p className="text-xs font-normal text-navy-muted">{n.message}</p>
-                    {n.walk_in_status === "PENDING" ? (
+                    {n.walk_in_status === "PENDING" && activeRole !== "RESIDENT" ? (
+                      <p className="text-xs font-normal text-navy-muted">Switch to the Resident view to answer.</p>
+                    ) : n.walk_in_status === "PENDING" ? (
                       <WalkInDecision
                         requestId={n.walk_in_request_id}
                         onDone={() => { if (!n.is_read) markRead.mutate(n.id); }}
