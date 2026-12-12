@@ -496,7 +496,7 @@ async def create_walk_in_request(
                     society_id=society_id, resident_id=resident_id,
                     type=NotificationType.VISITOR_WALK_IN_REQUEST,
                     title="Visitor at the gate",
-                    message=f"{visitor_name} is asking to see you (Flat {prop.house_number}). Allow or Deny?",
+                    message=f"{visitor_name} is asking to see you ({unit_word(prop.house_type)} {prop.house_number}). Allow or Deny?",
                     related_due_id=None, walk_in_request_id=request.id, created_at=datetime.now(timezone.utc),
                 )
             )
@@ -645,6 +645,11 @@ async def respond_to_walk_in_request_via_token(
     return await respond_to_walk_in_request(db, request_id, resident_id, decision)
 
 
+def unit_word(house_type: HouseType | None) -> str:
+    """"House" in a Row/House (bungalow) society, "Flat" in a Wing/Flat one."""
+    return "House" if house_type == HouseType.BUNGALOW else "Flat"
+
+
 def spawn_walk_in_notification_loop(
     request_id: uuid.UUID, resident_ids: list[uuid.UUID], visitor_name: str, house_number: str
 ) -> None:
@@ -662,13 +667,15 @@ async def _run_walk_in_notification_loop(
             request = await db.get(VisitorWalkInRequest, request_id)
             if request is None or request.status != WalkInRequestStatus.PENDING:
                 return
+            prop = await db.get(Property, request.property_id)
+            unit = unit_word(prop.house_type) if prop else "Flat"
             for resident_id in resident_ids:
                 await push_service.send_push_to_user(
                     db, resident_id,
                     {
                         "type": "WALK_IN_VISITOR",
                         "title": "Visitor at the gate",
-                        "body": f"{visitor_name} is asking to see you (Flat {house_number}).",
+                        "body": f"{visitor_name} is asking to see you ({unit} {house_number}).",
                         "requestId": str(request_id),
                         "residentId": str(resident_id),
                         "token": walk_in_response_token(request_id, resident_id),

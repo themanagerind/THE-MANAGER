@@ -8,7 +8,9 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.models.enums import BookingStatus, Role
+from app.models.identity import Property, SocietyLocation, User
 from app.models.operations import Amenity, AmenityBooking
+from app.schemas.amenity import AmenityBookingOut
 from app.services import notification_service
 from app.services.scope_service import resident_owns_or_rents_property, subadmin_has_scope_over_property
 
@@ -213,3 +215,34 @@ async def decide_booking(
     await db.commit()
     await db.refresh(booking)
     return booking
+
+
+async def bookings_out(db: AsyncSession, bookings: list[AmenityBooking]) -> list[AmenityBookingOut]:
+    """AmenityBookingOut plus which amenity, which house (and its
+    Wing/Row) and who booked it — batch-loaded, three small queries."""
+    if not bookings:
+        return []
+    amenity_names = dict(
+        (await db.execute(select(Amenity.id, Amenity.name).where(Amenity.id.in_({b.amenity_id for b in bookings})))).all()
+    )
+    places = {
+        pid: (house, loc)
+        for pid, house, loc in (
+            await db.execute(
+                select(Property.id, Property.house_number, SocietyLocation.name)
+                .outerjoin(SocietyLocation, SocietyLocation.id == Property.location_id)
+                .where(Property.id.in_({b.property_id for b in bookings}))
+            )
+        ).all()
+    }
+    resident_names = dict(
+        (await db.execute(select(User.id, User.full_name).where(User.id.in_({b.resident_id for b in bookings})))).all()
+    )
+    outs = []
+    for b in bookings:
+        out = AmenityBookingOut.model_validate(b)
+        out.amenity_name = amenity_names.get(b.amenity_id)
+        out.property_house_number, out.location_name = places.get(b.property_id, (None, None))
+        out.resident_name = resident_names.get(b.resident_id)
+        outs.append(out)
+    return outs

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { amenitiesApi, type AmenityBookingOut } from "@/api/amenities";
+import { amenitiesApi, bookingTime, type AmenityBookingOut } from "@/api/amenities";
 import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
 import { Badge } from "@/components/Badge";
 import { Table } from "@/components/Table";
@@ -57,8 +57,18 @@ export function AdminAmenities() {
           <Table<AmenityBookingOut>
             keyFor={(b) => b.id}
             columns={[
+              { header: "Amenity", render: (b) => <span className="font-medium">{b.amenity_name ?? "—"}</span> },
+              {
+                header: "House",
+                render: (b) => (
+                  <div>
+                    <p>{b.property_house_number ?? "—"}{b.location_name ? ` · ${b.location_name}` : ""}</p>
+                    {b.resident_name && <p className="text-xs text-navy-muted">{b.resident_name}</p>}
+                  </div>
+                ),
+              },
               { header: "Date", render: (b) => new Date(b.booking_date).toLocaleDateString("en-IN") },
-              { header: "Time", render: (b) => `${b.start_time}–${b.end_time}` },
+              { header: "Time", render: (b) => bookingTime(b) },
               { header: "Status", render: (b) => <Badge status={b.status}>{b.status}</Badge> },
               {
                 header: "",

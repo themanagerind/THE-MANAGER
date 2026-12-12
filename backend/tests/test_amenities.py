@@ -298,3 +298,39 @@ async def test_two_pending_bookings_for_the_same_slot_cannot_both_be_approved(
         f"/api/v1/amenities/bookings/{other.id}/decision", json={"approve": True}, headers=admin_headers,
     )
     assert resp.status_code == 409
+
+
+async def test_booking_lists_name_the_amenity_house_and_resident(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """User-requested: the Admin's bookings list only showed date/time/
+    status, so there was no way to tell which amenity or which house a
+    booking was for."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+    amenity_id = (await client.post("/api/v1/amenities", json={"name": "Club House"}, headers=admin_headers)).json()["id"]
+    prop, residents = await _seed_property_and_residents(db_session, society_id, 1)
+    headers = auth_headers(residents[0].id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    created = await client.post(
+        "/api/v1/amenities/bookings",
+        json={
+            "amenity_id": amenity_id, "property_id": str(prop.id), "booking_date": TOMORROW,
+            "start_time": "10:00:00", "end_time": "11:00:00", "idempotency_key": str(uuid.uuid4()),
+        },
+        headers=headers,
+    )
+    assert created.status_code == 200
+    assert created.json()["amenity_name"] == "Club House"
+
+    for h in (admin_headers, headers):
+        item = (await client.get("/api/v1/amenities/bookings", headers=h)).json()["items"][0]
+        assert item["amenity_name"] == "Club House"
+        assert item["property_house_number"] == prop.house_number
+        assert item["location_name"] == "Wing A"
+        assert item["resident_name"] == residents[0].full_name
+
+    decided = await client.post(
+        f"/api/v1/amenities/bookings/{created.json()['id']}/decision", json={"approve": True}, headers=admin_headers
+    )
+    assert decided.json()["amenity_name"] == "Club House"

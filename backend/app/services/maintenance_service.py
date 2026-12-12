@@ -253,6 +253,18 @@ async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: 
     paid, their mobile and the note — Manager's finance view is
     property-level only (no names), same rule as MaintenanceDueByLocationOut."""
     collected_penalties = await paid_penalties(db, dues)
+    pending_ids = {d.id for d in dues if d.status == MaintenanceDueStatus.PENDING}
+    awaiting: set[uuid.UUID] = set()
+    if pending_ids:
+        awaiting = set(
+            (
+                await db.execute(
+                    select(Payment.maintenance_due_id).where(
+                        Payment.maintenance_due_id.in_(pending_ids), Payment.status == PaymentStatus.PENDING_APPROVAL
+                    )
+                )
+            ).scalars().all()
+        )
     settled_by_ids = {d.manually_settled_by for d in dues if d.manually_settled_by}
     names: dict[uuid.UUID, str] = {}
     if show_payer and settled_by_ids:
@@ -260,6 +272,7 @@ async def dues_out(db: AsyncSession, dues: list[MaintenanceDue], *, show_payer: 
     outs = []
     for due in dues:
         out = due_out(due)
+        out.has_pending_payment = due.id in awaiting
         if due.id in collected_penalties:
             out.penalty_amount = collected_penalties[due.id]
             out.total_amount = float(due.amount) + out.penalty_amount

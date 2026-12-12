@@ -1,12 +1,10 @@
-import { useState } from "react";
-import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery } from "@tanstack/react-query";
 import { collectedPenaltyNote, reportsApi, type ManagerPerformanceOut, type ComplaintForRatingOut } from "@/api/reports";
 import { societiesApi } from "@/api/societies";
-import { complaintsApi } from "@/api/complaints";
-import { Loader, EmptyState, ErrorState, apiErrorMessage } from "@/components/States";
+import { Loader, EmptyState, ErrorState } from "@/components/States";
 import { Table } from "@/components/Table";
-import { Button } from "@/components/Button";
 import { PdfButton, ResidentReportSwitches, SocietyReports } from "@/pages/shared/SocietyReports";
+import { ComplaintRatingCell } from "@/components/ComplaintRating";
 
 const ALL_REPORTS = {
   show_maintenance_summary: true, show_outstanding: true, show_expenses: true,
@@ -176,43 +174,10 @@ export function ReportsPage({
   );
 }
 
-function StarPicker({ value, onChange }: { value: number; onChange: (n: number) => void }) {
-  return (
-    <div className="flex gap-1">
-      {[1, 2, 3, 4, 5].map((n) => (
-        <button
-          key={n}
-          type="button"
-          onClick={() => onChange(n)}
-          aria-label={`${n} star${n > 1 ? "s" : ""}`}
-          className={`text-xl leading-none ${n <= value ? "text-amber-500" : "text-line"}`}
-        >
-          ★
-        </button>
-      ))}
-    </div>
-  );
-}
-
 function RateableComplaints() {
-  const queryClient = useQueryClient();
-  const [drafts, setDrafts] = useState<Record<string, number>>({});
-  const [error, setError] = useState<string | null>(null);
-
   const query = useQuery({
     queryKey: ["reports", "rateable-complaints"],
     queryFn: () => reportsApi.rateableComplaints().then((r) => r.data),
-  });
-
-  const submit = useMutation({
-    mutationFn: ({ complaintId, rating }: { complaintId: string; rating: number }) =>
-      complaintsApi.rate(complaintId, rating),
-    onSuccess: () => {
-      setError(null);
-      void queryClient.invalidateQueries({ queryKey: ["reports", "rateable-complaints"] });
-      void queryClient.invalidateQueries({ queryKey: ["reports", "manager-performance"] });
-    },
-    onError: (e) => setError(apiErrorMessage(e, "Couldn't submit the rating.")),
   });
 
   return (
@@ -222,7 +187,6 @@ function RateableComplaints() {
         Once a rating is submitted for a complaint it's final and can't be changed — it feeds the Manager's
         performance record above.
       </p>
-      {error && <p className="text-sm text-danger">{error}</p>}
       {query.isLoading && <Loader />}
       {query.isError && <ErrorState message="Couldn't load resolved complaints." onRetry={() => query.refetch()} />}
       {query.data && query.data.length === 0 && (
@@ -237,24 +201,7 @@ function RateableComplaints() {
             { header: "Manager", render: (c) => c.resolved_manager_name ?? "—" },
             {
               header: "Rating",
-              render: (c) => {
-                if (c.rating != null) return <span className="text-amber-500">{"★".repeat(c.rating)}</span>;
-                if (!c.resolved_manager_id) return <span className="text-xs text-navy-muted">Not assigned to a Manager</span>;
-                const draft = drafts[c.complaint_id] ?? 0;
-                return (
-                  <div className="flex items-center gap-3">
-                    <StarPicker value={draft} onChange={(n) => setDrafts((prev) => ({ ...prev, [c.complaint_id]: n }))} />
-                    <Button
-                      variant="secondary"
-                      loading={submit.isPending && submit.variables?.complaintId === c.complaint_id}
-                      disabled={!draft}
-                      onClick={() => submit.mutate({ complaintId: c.complaint_id, rating: draft })}
-                    >
-                      Submit
-                    </Button>
-                  </div>
-                );
-              },
+              render: (c) => <ComplaintRatingCell item={c} />,
             },
           ]}
           rows={query.data}
