@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from urllib.parse import urlparse
 
 from pywebpush import WebPushException, webpush
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
@@ -76,6 +76,8 @@ async def send_push_to_user(db: AsyncSession, user_id: uuid.UUID, payload: dict)
             )
         )
     ).scalars().all()
+    if subscriptions:
+        payload = await with_society_label(db, user_id, payload)
 
     for subscription in subscriptions:
         try:
@@ -94,3 +96,28 @@ async def send_push_to_user(db: AsyncSession, user_id: uuid.UUID, payload: dict)
                 logger.warning("Push send failed for subscription %s: %s", subscription.id, exc)
         except Exception:
             logger.exception("Unexpected push send failure for subscription %s", subscription.id)
+
+
+async def with_society_label(db: AsyncSession, user_id: uuid.UUID, payload: dict) -> dict:
+    """"[Green Park] New complaint assigned" — for someone whose mobile is
+    on more than one society, so a push says which society it's from
+    (user-requested). Unchanged for everyone else."""
+    from app.models.enums import UserStatus
+    from app.models.identity import Society, User
+
+    me = (await db.execute(select(User.mobile, User.society_id).where(User.id == user_id))).first()
+    if me is None or me.society_id is None:
+        return payload
+    societies = (
+        await db.execute(
+            select(func.count(func.distinct(User.society_id))).where(
+                User.mobile == me.mobile, User.society_id.is_not(None), User.status == UserStatus.ACTIVE
+            )
+        )
+    ).scalar_one()
+    if societies < 2:
+        return payload
+    name = (await db.execute(select(Society.name).where(Society.id == me.society_id))).scalar_one_or_none()
+    if not name:
+        return payload
+    return {**payload, "title": f"[{name}] {payload.get('title', '')}".strip()}

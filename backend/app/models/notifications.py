@@ -41,6 +41,9 @@ class PushSubscription(Base, UUIDPKMixin):
     # FCM token string, or serialized Web Push subscription (endpoint+keys) —
     # generic on purpose (v1.1 fix, not FCM-only)
     subscription_data: Mapped[str] = mapped_column(Text, nullable=False)
+    # The phone this subscription lives on (app's device id) — lets a
+    # signed-out Manager phone stop getting that account's pushes (0046).
+    device_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
     platform: Mapped[SubscriptionPlatform] = mapped_column(
         pg_enum(SubscriptionPlatform, "subscription_platform_enum"), nullable=False
     )

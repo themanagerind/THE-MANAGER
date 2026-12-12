@@ -48,8 +48,8 @@ export const notificationsApi = {
   markAllRead: () => apiClient.post<{ count: number }>("/notifications/mark-all-read"),
   /** subscription is the browser's PushSubscription.toJSON() shape
    * ({endpoint, keys: {p256dh, auth}}) — stored opaque server-side. */
-  subscribePush: (subscription: unknown) =>
-    apiClient.post("/notifications/push-subscriptions", { subscription, platform: "WEB" }),
+  subscribePush: (subscription: unknown, deviceId?: string) =>
+    apiClient.post("/notifications/push-subscriptions", { subscription, platform: "WEB", device_id: deviceId }),
   unsubscribePush: (subscription: unknown) =>
     apiClient.post("/notifications/push-subscriptions/unsubscribe", { subscription, platform: "WEB" }),
 };
