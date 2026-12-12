@@ -8,6 +8,7 @@ import { usersApi } from "@/api/users";
 import { societiesApi } from "@/api/societies";
 import { Icon } from "@/components/Icon";
 import { RoleSwitcher } from "@/components/RoleSwitcher";
+import { SocietySwitcher } from "@/components/SocietySwitcher";
 import { LanguageSwitcher } from "@/components/LanguageSwitcher";
 import { OfflineQueueBanner } from "@/components/OfflineQueueBanner";
 import { PermissionsOnboardingModal } from "@/components/PermissionsOnboardingModal";
@@ -172,6 +173,7 @@ export function AppShell() {
       </header>
       {menuOpen && (
         <div className="md:hidden bg-navy-light text-white px-4 py-3 space-y-3">
+          <SocietySwitcher onSwitched={() => setMenuOpen(false)} />
           <RoleSwitcher />
           {showLanguageSwitcher && <LanguageSwitcher />}
           <NavLink to="/profile" onClick={() => setMenuOpen(false)} className="block text-sm text-white/80">
@@ -196,6 +198,7 @@ export function AppShell() {
         <div className="hidden md:flex md:justify-end md:items-center md:gap-2 md:px-8 md:pt-5">
           {activeRole && BELL_ROLES.has(activeRole) && <NotificationBell />}
           {showLanguageSwitcher && <LanguageSwitcher />}
+          <SocietySwitcher />
           <RoleSwitcher />
         </div>
 

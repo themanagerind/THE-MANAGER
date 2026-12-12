@@ -250,3 +250,95 @@ async def test_signed_out_phone_is_told_why_on_refresh(client: AsyncClient, db_s
     await _approved_tokens(client, mobile, PHONE_2, admin)
     resp = await client.post("/api/v1/auth/token/refresh", json={"refresh_token": first["refresh_token"]})
     assert resp.status_code == 401 and resp.json()["detail"] == DEVICE_SIGNED_OUT
+
+
+async def test_ask_approval_for_all_then_switch_society_without_otp(client: AsyncClient, two_societies_with_admins):
+    a, b = two_societies_with_admins["a"], two_societies_with_admins["b"]
+    admin_a = auth_headers(a["admin_id"], a["society_id"], Role.ADMIN, [Role.ADMIN])
+    admin_b = auth_headers(b["admin_id"], b["society_id"], Role.ADMIN, [Role.ADMIN])
+    mobile = "9811100012"
+    await _make_manager(client, a, mobile)
+    await _make_manager(client, b, mobile)
+
+    body = await _otp_login(client, mobile, PHONE_1)
+    ids = [c["user_id"] for c in body["accounts"]]
+    batch = await client.post(
+        "/api/v1/auth/login-requests/batch",
+        json={"otp_session_token": body["otp_session_token"], "user_ids": ids, "device_id": PHONE_1, "device_label": "Pixel"},
+    )
+    assert batch.status_code == 200, batch.text
+    items = {i["society_name"]: i for i in batch.json()}
+    assert {n: i["status"] for n, i in items.items()} == {"Society A": "PENDING", "Society B": "PENDING"}
+    # Each society's Admin sees only its own request.
+    assert len((await client.get("/api/v1/staff/login-requests", headers=admin_a)).json()) == 1
+    assert len((await client.get("/api/v1/staff/login-requests", headers=admin_b)).json()) == 1
+
+    req_a = (await client.get("/api/v1/staff/login-requests", headers=admin_a)).json()[0]["id"]
+    await _approve(client, admin_a, req_a)
+    tokens_a = (await _poll(client, items["Society A"]["poll_token"])).json()["tokens"]
+    assert tokens_a is not None
+    req_b = (await client.get("/api/v1/staff/login-requests", headers=admin_b)).json()[0]["id"]
+    await _approve(client, admin_b, req_b)
+
+    accounts = (await client.get("/api/v1/auth/my-accounts", headers=_bearer(tokens_a))).json()
+    assert {c["society_name"]: (c["needs_approval"], c["is_current"]) for c in accounts} == {
+        "Society A": (False, True), "Society B": (False, False),
+    }
+    target = next(c for c in accounts if c["society_name"] == "Society B")
+    switched = await client.post(
+        "/api/v1/auth/switch-account",
+        json={"user_id": target["user_id"], "refresh_token": tokens_a["refresh_token"], "device_id": PHONE_1},
+        headers=_bearer(tokens_a),
+    )
+    assert switched.status_code == 200 and switched.json()["active_role"] == "MANAGER"
+    me = (await client.get("/api/v1/auth/me", headers=_bearer(switched.json()))).json()
+    assert me["society_id"] == str(b["society_id"])
+    # The Society A session was replaced.
+    assert (await client.post("/api/v1/auth/token/refresh", json={"refresh_token": tokens_a["refresh_token"]})).status_code == 401
+
+
+async def test_switch_to_a_society_not_yet_allowed_asks_and_keeps_session(client: AsyncClient, two_societies_with_admins):
+    a, b = two_societies_with_admins["a"], two_societies_with_admins["b"]
+    admin_a = auth_headers(a["admin_id"], a["society_id"], Role.ADMIN, [Role.ADMIN])
+    mobile = "9811100013"
+    await _make_manager(client, a, mobile)
+    await _make_manager(client, b, mobile)
+    body = await _otp_login(client, mobile, PHONE_1)
+    choice_a = next(c for c in body["accounts"] if c["society_name"] == "Society A")
+    pending = (await client.post(
+        "/api/v1/auth/select-account",
+        json={"otp_session_token": body["otp_session_token"], "user_id": choice_a["user_id"], "device_id": PHONE_1},
+    )).json()
+    await _approve(client, admin_a, pending["request_id"])
+    tokens_a = (await _poll(client, pending["poll_token"])).json()["tokens"]
+
+    accounts = (await client.get("/api/v1/auth/my-accounts", headers=_bearer(tokens_a))).json()
+    target_b = next(c for c in accounts if c["society_name"] == "Society B")
+    assert target_b["needs_approval"] is True
+    resp = await client.post(
+        "/api/v1/auth/switch-account",
+        json={"user_id": target_b["user_id"], "refresh_token": tokens_a["refresh_token"], "device_id": PHONE_1},
+        headers=_bearer(tokens_a),
+    )
+    assert resp.status_code == 200 and resp.json()["pending"] is True
+    assert (await client.get("/api/v1/auth/me", headers=_bearer(tokens_a))).status_code == 200
+    assert (await client.post("/api/v1/auth/token/refresh", json={"refresh_token": tokens_a["refresh_token"]})).status_code == 200
+
+
+async def test_switch_account_only_to_your_own_mobile(client: AsyncClient, two_societies_with_admins):
+    a, b = two_societies_with_admins["a"], two_societies_with_admins["b"]
+    admin_a = auth_headers(a["admin_id"], a["society_id"], Role.ADMIN, [Role.ADMIN])
+    await _make_manager(client, a, "9811100014")
+    tokens = await _approved_tokens(client, "9811100014", PHONE_1, admin_a)
+    # Society B's Admin is a different person (different mobile).
+    resp = await client.post(
+        "/api/v1/auth/switch-account",
+        json={"user_id": str(b["admin_id"]), "refresh_token": tokens["refresh_token"], "device_id": PHONE_1},
+        headers=_bearer(tokens),
+    )
+    assert resp.status_code == 404
+    batch = await client.post(
+        "/api/v1/auth/login-requests/batch",
+        json={"otp_session_token": "not-a-token", "user_ids": [str(b["admin_id"])], "device_id": PHONE_1},
+    )
+    assert batch.status_code == 401

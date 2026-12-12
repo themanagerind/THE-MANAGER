@@ -19,7 +19,7 @@ const MOBILE_RE = /^\d{10}$/;
 const OTP_RE = /^\d{6}$/;
 
 export function Login() {
-  const { requestOtp, verifyOtp, selectAccount, completeLogin } = useAuth();
+  const { requestOtp, verifyOtp, selectAccount, completeLogin, requestAllApprovals } = useAuth();
   const navigate = useNavigate();
 
   // Fix #4: if a page reload happens mid multi-account selection, restore
@@ -38,9 +38,9 @@ export function Login() {
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [devOtp, setDevOtp] = useState<string | null>(null);
-  // Manager login waiting for the Admin/Sub-admin (user-requested).
-  const [pending, setPending] = useState<LoginPendingOut | null>(null);
-  const [approvalStatus, setApprovalStatus] = useState<LoginRequestStatus>("PENDING");
+  // Manager login waiting for the Admin/Sub-admin (user-requested) — one
+  // row per society asked (several after "Ask approval for all").
+  const [waitList, setWaitList] = useState<WaitItem[]>([]);
   // Why this phone was signed out last time (set by api/client.ts). Read
   // in the initializer, cleared in an effect — StrictMode runs
   // initializers twice, so removing it there would lose it.
@@ -55,34 +55,49 @@ export function Login() {
     try { sessionStorage.removeItem(LOGOUT_REASON_KEY); } catch { /* storage unavailable */ }
   }, []);
 
+  const waitingKey = waitList.filter((w) => w.status === "PENDING").map((w) => w.pollToken).join("|");
   useEffect(() => {
-    if (step !== "awaiting-approval" || !pending || approvalStatus !== "PENDING") return;
+    if (step !== "awaiting-approval" || !waitingKey) return;
     let stopped = false;
     const timer = window.setInterval(async () => {
-      try {
-        const { data } = await authApi.loginRequestStatus(pending.poll_token);
-        if (stopped) return;
-        if (data.status === "APPROVED" && data.tokens) {
-          stopped = true;
-          window.clearInterval(timer);
-          await completeLogin(data.tokens);
-          sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
-          navigate("/");
-        } else if (data.status !== "PENDING") {
-          setApprovalStatus(data.status);
+      for (const item of waitList.filter((w) => w.status === "PENDING")) {
+        try {
+          const { data } = await authApi.loginRequestStatus(item.pollToken);
+          if (stopped) return;
+          if (data.status === "APPROVED" && data.tokens) {
+            // The first society that allows this phone opens; the others
+            // can be reached later from "Switch society".
+            stopped = true;
+            window.clearInterval(timer);
+            await completeLogin(data.tokens);
+            sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
+            navigate("/");
+            return;
+          }
+          if (data.status !== "PENDING") updateWait(item.pollToken, { status: data.status });
+        } catch (e) {
+          const status = (e as { response?: { status?: number } })?.response?.status;
+          if (status === 401 || status === 404 || status === 409) updateWait(item.pollToken, { status: "EXPIRED" });
+          // otherwise a network blip — keep trying
         }
-      } catch (e) {
-        const status = (e as { response?: { status?: number } })?.response?.status;
-        if (status === 401 || status === 404 || status === 409) {
-          setApprovalStatus("EXPIRED");
-        } // otherwise a network blip — keep trying
       }
     }, POLL_EVERY_MS);
     return () => {
       stopped = true;
       window.clearInterval(timer);
     };
-  }, [step, pending, approvalStatus, completeLogin, navigate]);
+    // waitingKey captures which requests are still being polled.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [step, waitingKey, completeLogin, navigate]);
+
+  function updateWait(pollToken: string, patch: Partial<WaitItem>) {
+    setWaitList((prev) => prev.map((w) => (w.pollToken === pollToken ? { ...w, ...patch } : w)));
+  }
+
+  function waitFor(items: WaitItem[]) {
+    setWaitList(items);
+    setStep("awaiting-approval");
+  }
 
   function afterLoginStep(result: LoginStep) {
     if (result.kind === "done") {
@@ -92,32 +107,48 @@ export function Login() {
       setAccounts(result.accounts);
       setStep("choose-account");
     } else {
-      setPending(result.pending);
-      setApprovalStatus("PENDING");
-      setStep("awaiting-approval");
+      waitFor([fromPending(result.pending)]);
     }
   }
 
-  async function handleSendAgain() {
-    if (!pending) return;
+  async function handleAskAll() {
+    const ids = accounts.filter((a) => a.needs_approval).map((a) => a.user_id);
     setError(null);
     setLoading(true);
     try {
-      const { data } = await authApi.resendLoginRequest(pending.poll_token);
-      setPending(data);
-      setApprovalStatus("PENDING");
+      const items = await requestAllApprovals(ids);
+      waitFor(
+        items
+          .filter((i) => i.status === "PENDING" && i.poll_token)
+          .map((i) => ({
+            pollToken: i.poll_token as string, societyName: i.society_name,
+            expiresAt: i.expires_at ?? "", status: "PENDING" as LoginRequestStatus,
+          })),
+      );
+    } catch (e) {
+      setError(errorMessage(e, "Couldn't send the requests. Log in again."));
+      const status = (e as { response?: { status?: number } })?.response?.status;
+      if (status === 401) {
+        sessionStorage.removeItem(ACCOUNTS_CACHE_KEY);
+        setStep("mobile");
+      }
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  async function handleSendAgain(item: WaitItem) {
+    setError(null);
+    setLoading(true);
+    try {
+      const { data } = await authApi.resendLoginRequest(item.pollToken);
+      setWaitList((prev) => prev.map((w) => (w.pollToken === item.pollToken ? fromPending(data) : w)));
     } catch (e) {
       setError(errorMessage(e, "Couldn't send the request again. Log in again."));
     } finally {
       setLoading(false);
     }
   }
-
-  useEffect(() => {
-    if (accounts.length > 0) {
-      sessionStorage.setItem(ACCOUNTS_CACHE_KEY, JSON.stringify(accounts));
-    }
-  }, [accounts]);
 
   async function handleRequestOtp() {
     setError(null);
@@ -249,6 +280,17 @@ export function Login() {
             <p className="text-sm text-navy-muted">
               This number is linked to more than one account. Choose which one to continue with.
             </p>
+            {accounts.filter((acc) => acc.needs_approval).length >= 2 && (
+              <div className="rounded border border-navy/30 bg-navy/5 p-3 space-y-2">
+                <p className="text-xs text-navy-muted">
+                  Manage more than one society? Ask every society's Admin to allow this phone in one go — you can then move
+                  between them from "Switch society" without a new OTP.
+                </p>
+                <Button className="w-full" loading={loading} onClick={handleAskAll}>
+                  Ask approval for all ({accounts.filter((acc) => acc.needs_approval).length})
+                </Button>
+              </div>
+            )}
             {accounts.map((acc) => (
               <button
                 key={acc.user_id}
@@ -269,36 +311,42 @@ export function Login() {
           </div>
         )}
 
-        {step === "awaiting-approval" && pending && (
+        {step === "awaiting-approval" && waitList.length > 0 && (
           <div className="space-y-4" data-testid="awaiting-approval">
-            {approvalStatus === "PENDING" && (
-              <>
-                <p className="text-sm font-semibold text-navy">Waiting for your Admin to allow this phone…</p>
-                <p className="text-sm text-navy-muted">
-                  This is a new phone for your Manager account
-                  {pending.society_name ? ` at ${pending.society_name}` : ""}. Your Admin or a Sub-admin has been
-                  asked to allow it — this screen continues by itself once they do.
-                </p>
-                <p className="text-xs text-navy-muted">
-                  The request expires at{" "}
-                  {new Date(pending.expires_at).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}.
-                  Allowing this phone signs your Manager account out of any other phone.
-                </p>
-              </>
-            )}
-            {approvalStatus === "DENIED" && (
-              <p className="text-sm text-danger">Your Admin didn't allow this phone. Ask them, then send the request again.</p>
-            )}
-            {(approvalStatus === "EXPIRED" || approvalStatus === "REVOKED") && (
-              <p className="text-sm text-danger">The request expired before anyone allowed it. You can send it again.</p>
-            )}
+            <p className="text-sm font-semibold text-navy">
+              {waitList.length > 1 ? "Waiting for your Admins to allow this phone…" : "Waiting for your Admin to allow this phone…"}
+            </p>
+            <p className="text-sm text-navy-muted">
+              This is a new phone for your Manager account. The Admin or a Sub-admin of each society has been asked to
+              allow it — this screen continues by itself as soon as one does. Allowing this phone signs your Manager
+              account out of any other phone.
+            </p>
+            <div className="space-y-2">
+              {waitList.map((w) => (
+                <div key={w.pollToken} className="rounded border border-line bg-white p-3 text-sm" data-testid="wait-item">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="font-medium text-ink">{w.societyName ?? "Society"}</span>
+                    <span className={`text-xs font-medium ${w.status === "PENDING" ? "text-warning" : "text-danger"}`}>
+                      {WAIT_STATUS_LABEL[w.status]}
+                    </span>
+                  </div>
+                  {w.status === "PENDING" && w.expiresAt && (
+                    <p className="text-xs text-navy-muted mt-1">
+                      Expires at {new Date(w.expiresAt).toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit" })}
+                    </p>
+                  )}
+                  {w.status !== "PENDING" && (
+                    <button className="text-xs text-navy underline mt-1" disabled={loading} onClick={() => handleSendAgain(w)}>
+                      Send request again
+                    </button>
+                  )}
+                </div>
+              ))}
+            </div>
             {error && <p className="text-sm text-danger">{error}</p>}
-            {approvalStatus !== "PENDING" && (
-              <Button className="w-full" loading={loading} onClick={handleSendAgain}>Send request again</Button>
-            )}
             <button
               className="text-sm text-navy-muted underline"
-              onClick={() => { setPending(null); setStep("mobile"); }}
+              onClick={() => { setWaitList([]); setStep("mobile"); }}
             >
               Cancel
             </button>
@@ -316,6 +364,25 @@ export function Login() {
       </div>
     </div>
   );
+}
+
+interface WaitItem {
+  pollToken: string;
+  societyName: string | null;
+  expiresAt: string;
+  status: LoginRequestStatus;
+}
+
+const WAIT_STATUS_LABEL: Record<LoginRequestStatus, string> = {
+  PENDING: "Waiting…",
+  APPROVED: "Allowed",
+  DENIED: "Not allowed",
+  EXPIRED: "Expired",
+  REVOKED: "Expired",
+};
+
+function fromPending(p: LoginPendingOut): WaitItem {
+  return { pollToken: p.poll_token, societyName: p.society_name, expiresAt: p.expires_at, status: "PENDING" };
 }
 
 function errorMessage(e: unknown, fallback: string): string {

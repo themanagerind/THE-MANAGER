@@ -19,6 +19,18 @@ export interface AccountChoice {
   /** A Manager account whose login on this phone still needs the
    * Admin/Sub-admin to Allow it. */
   needs_approval?: boolean;
+  /** GET /auth/my-accounts only: the account this session is in. */
+  is_current?: boolean;
+}
+
+/** One society's answer to "Ask approval for all" (user-requested). */
+export interface BatchLoginItem {
+  user_id: string;
+  society_name: string | null;
+  /** READY = this phone is already allowed there; PENDING = request sent. */
+  status: "READY" | "PENDING";
+  poll_token: string | null;
+  expires_at: string | null;
 }
 
 /** Returned instead of tokens while a Manager's phone waits for the
@@ -73,6 +85,18 @@ export const authApi = {
   selectAccount: (otpSessionToken: string, userId: string) =>
     apiClient.post<TokenOut | LoginPendingOut>("/auth/select-account", {
       otp_session_token: otpSessionToken, user_id: userId, ...device(),
+    }),
+
+  requestAllApprovals: (otpSessionToken: string, userIds: string[]) =>
+    apiClient.post<BatchLoginItem[]>("/auth/login-requests/batch", {
+      otp_session_token: otpSessionToken, user_ids: userIds, ...device(),
+    }),
+
+  myAccounts: () => apiClient.get<AccountChoice[]>("/auth/my-accounts", { params: { device_id: getDeviceId() } }),
+
+  switchAccount: (userId: string, refreshToken: string) =>
+    apiClient.post<TokenOut | LoginPendingOut>("/auth/switch-account", {
+      user_id: userId, refresh_token: refreshToken, ...device(),
     }),
 
   loginRequestStatus: (pollToken: string) =>

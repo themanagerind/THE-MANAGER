@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 210 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 213 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -61,14 +61,17 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 
 | Method | Path | Summary |
 |---|---|---|
+| POST | `/api/v1/auth/login-requests/batch` | Batch Login Request Endpoint |
 | POST | `/api/v1/auth/login-requests/resend` | Resend Login Request Endpoint |
 | POST | `/api/v1/auth/login-requests/status` | Login Request Status Endpoint |
 | POST | `/api/v1/auth/logout` | Logout Endpoint |
 | POST | `/api/v1/auth/logout-all` | Logout All Endpoint |
 | GET | `/api/v1/auth/me` | Get Me |
+| GET | `/api/v1/auth/my-accounts` | My Accounts Endpoint |
 | POST | `/api/v1/auth/otp/request` | Request Otp Endpoint |
 | POST | `/api/v1/auth/otp/verify` | Verify Otp Endpoint |
 | POST | `/api/v1/auth/select-account` | Select Account Endpoint |
+| POST | `/api/v1/auth/switch-account` | Switch Account Endpoint |
 | POST | `/api/v1/auth/switch-role` | Switch Role Endpoint |
 | POST | `/api/v1/auth/token/refresh` | Refresh Token Endpoint |
 
