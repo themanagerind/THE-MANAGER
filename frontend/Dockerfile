@@ -8,9 +8,9 @@ RUN npm ci
 COPY . .
 # Vite bakes VITE_* values into the JS bundle at build time — nginx can't
 # supply them later at runtime. .dockerignore keeps frontend/.env out of
-# this build, so they have to come in as build args instead (Railway
-# passes a service variable of the same name automatically once it is
-# declared as an ARG; docker-compose.prod.yml passes them via build.args).
+# this build, so they have to come in as build args instead
+# (docker-compose.prod.yml passes them via build.args; on AWS pass them as
+# --build-arg in the image build, e.g. in CodeBuild — DEPLOYMENT_AWS.md).
 # Both are optional — left empty, push subscription / the Shop Now button
 # simply stay off, same as an unset value in local dev.
 ARG VITE_WEB_PUSH_VAPID_PUBLIC_KEY=
@@ -26,7 +26,9 @@ COPY --from=build /app/dist /usr/share/nginx/html
 # exports a DIFFERENT var, NGINX_LOCAL_RESOLVERS, which is what
 # nginx.conf actually references.
 ENV NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1
-ENV BACKEND_UPSTREAM_URL=http://backend.railway.internal:8000
+# Where nginx sends /api — the Compose service name by default; override
+# at runtime on AWS (ECS task definition env), see DEPLOYMENT_AWS.md.
+ENV BACKEND_UPSTREAM_URL=http://backend:8000
 # Deployed as a *.template* (not straight to conf.d/) so the official
 # image's own entrypoint runs envsubst on it — nginx.conf references
 # ${NGINX_LOCAL_RESOLVERS}, which only that step fills in. envsubst

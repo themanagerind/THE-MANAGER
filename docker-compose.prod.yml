@@ -57,6 +57,53 @@ services:
       redis:
         condition: service_healthy
 
+  # The app's daily jobs (overdue reminders, 120-day account purge, unused
+  # payment-photo cleanup — backend/scripts/daily_jobs.py), once a day at
+  # DAILY_JOBS_AT India time. Same image and uploads volume as backend.
+  # On ECS use an EventBridge schedule running `python -m
+  # scripts.daily_jobs` instead of this service (DEPLOYMENT_AWS.md).
+  scheduler:
+    build: ./backend
+    restart: unless-stopped
+    env_file: .env.prod
+    environment:
+      DATABASE_URL: postgresql+asyncpg://postgres:${POSTGRES_PASSWORD}@postgres:5432/housing_prod
+      REDIS_URL: redis://redis:6379/0
+      DAILY_JOBS_AT: ${DAILY_JOBS_AT:-02:30}
+    command: ["python", "-m", "scripts.daily_jobs", "--loop"]
+    volumes:
+      - backend_uploads:/app/uploads
+    # The image's HEALTHCHECK probes the API port, which this container
+    # doesn't serve.
+    healthcheck:
+      disable: true
+    depends_on:
+      backend:
+        # backend applies migrations on start; wait for it.
+        condition: service_healthy
+
+  # Daily pg_dump of the postgres service above, last 14 days kept in the
+  # db_backups volume (deploy/db-backup.sh). Remove this service when the
+  # database is AWS RDS — RDS backs itself up.
+  db-backup:
+    image: postgres:16
+    restart: unless-stopped
+    environment:
+      PGHOST: postgres
+      PGUSER: postgres
+      PGPASSWORD: ${POSTGRES_PASSWORD}
+      PGDATABASE: housing_prod
+      TZ: Asia/Kolkata
+      BACKUP_AT: ${BACKUP_AT:-02:00}
+      BACKUP_KEEP_DAYS: ${BACKUP_KEEP_DAYS:-14}
+    entrypoint: ["sh", "/db-backup.sh"]
+    volumes:
+      - ./deploy/db-backup.sh:/db-backup.sh:ro
+      - db_backups:/backups
+    depends_on:
+      postgres:
+        condition: service_healthy
+
   frontend:
     build:
       context: ./frontend
@@ -82,3 +129,4 @@ services:
 volumes:
   postgres_data:
   backend_uploads:
+  db_backups:
