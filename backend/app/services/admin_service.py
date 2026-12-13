@@ -7,13 +7,14 @@ existence/ACTIVE check, clean duplicate-signup error) — same shape of
 problem, different role and a different approver.
 """
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.redis_client import get_redis
 from app.models.enums import Role, SocietyStatus, UserStatus
 from app.models.identity import Property, PropertyResident, Society, User, UserRole
@@ -119,7 +120,7 @@ async def signup_admin(db: AsyncSession, body: AdminSignupIn) -> User:
         PropertyResident(
             society_id=body.society_id, property_id=prop.id, resident_id=admin.id,
             relationship_type=body.existing_property_relationship, is_active=True,
-            start_date=date.today(), created_at=datetime.now(timezone.utc),
+            start_date=clock.today_ist(), created_at=datetime.now(timezone.utc),
         )
     )
 

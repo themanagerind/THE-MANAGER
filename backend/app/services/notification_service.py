@@ -12,6 +12,7 @@ from fastapi import HTTPException, status
 from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.background import spawn_background
 from app.core.db import AsyncSessionLocal
 from app.core.security import device_is_approved
@@ -38,7 +39,7 @@ async def generate_overdue_notifications(db: AsyncSession) -> int:
     added earlier in the same run; the DB's own unique constraint
     (ux_resident_notifications_dedup) is still the backstop against a
     concurrent run."""
-    today = date.today()
+    today = clock.today_ist()
     overdue_dues = (
         await db.execute(
             select(MaintenanceDue).where(

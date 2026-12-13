@@ -4,7 +4,7 @@ import hashlib
 import hmac
 import re
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import func, select
@@ -429,7 +429,7 @@ async def _attach_entered_visitor(
     for dedup purposes here."""
     visitor = Visitor(
         society_id=request.society_id, property_id=request.property_id, resident_id=resident_id,
-        visitor_name=request.visitor_name, visitor_mobile=request.visitor_mobile, visit_date=date.today(),
+        visitor_name=request.visitor_name, visitor_mobile=request.visitor_mobile, visit_date=clock.today_ist(),
         status=VisitorStatus.ENTERED, approval_type=VisitorApprovalType.ONE_TIME,
         idempotency_key=uuid.uuid4(),
     )
