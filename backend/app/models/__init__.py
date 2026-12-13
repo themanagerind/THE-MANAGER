@@ -60,4 +60,5 @@ from app.models.governance import (  # noqa: F401
 )
 from app.models.notifications import PushSubscription, ResidentNotification  # noqa: F401
 from app.models.devices import StaffDeviceLogin  # noqa: F401
+from app.models.audit import AuditLog  # noqa: F401
 from app.models.showcase_prefill import ShowcasePrefillToken  # noqa: F401

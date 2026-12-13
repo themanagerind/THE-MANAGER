@@ -12,7 +12,7 @@ import uuid
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import APIKeyHeader, HTTPAuthorizationCredentials, HTTPBearer
 from jose import JWTError, jwt
 from pydantic import BaseModel
@@ -156,6 +156,7 @@ class CurrentUser(BaseModel):
 
 
 async def get_current_user(
+    request: Request,
     credentials: Annotated[HTTPAuthorizationCredentials | None, Depends(bearer_scheme)],
     db: Annotated[AsyncSession, Depends(get_db)],
 ) -> CurrentUser:
@@ -213,7 +214,7 @@ async def get_current_user(
     if device_id and not await device_is_approved(db, user_id, device_id):
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, DEVICE_SIGNED_OUT)
 
-    return CurrentUser(
+    current = CurrentUser(
         user_id=user_id,
         society_id=user.society_id,
         active_role=requested_active_role,
@@ -223,6 +224,10 @@ async def get_current_user(
         session_started_at=datetime.fromisoformat(payload["session_started_at"]),
         device_id=device_id,
     )
+    # Who is acting — read by the audit trail (app/core/audit.py) after the
+    # request, including when a later permission check refuses it with 403.
+    request.state.audit_actor = current
+    return current
 
 
 def _access_blocklist_key(jti: str) -> str:
