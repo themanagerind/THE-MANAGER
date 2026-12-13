@@ -21,7 +21,8 @@
     "expenseBills": "ব্যয় বিল",
     "accounts": "হিসাব",
     "wallet": "ওয়ালেট",
-    "myTodos": "আমার কাজ"
+    "myTodos": "আমার কাজ",
+    "auditLog": "অডিট লগ"
   },
   "common": {
     "myProfile": "আমার প্রোফাইল",

@@ -1,6 +1,6 @@
 # THE-MANAGER — Backend API Reference
 
-Auto-generated from `app.openapi()` (Housing Society Management API) — 213 endpoints across 25 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
+Auto-generated from `app.openapi()` (Housing Society Management API) — 215 endpoints across 26 modules. Regenerate with `python -m scripts.generate_api_reference` instead of hand-editing when endpoints change (see CLAUDE.md Section 8); the source of truth is always the live OpenAPI schema, not this file.
 
 All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorization: Bearer <token>`) unless noted otherwise — see `app/core/security.py`'s `require_role()` for the exact role check on each one. Interactive docs (Swagger UI) are available at `/docs` when the server is running.
 
@@ -56,6 +56,13 @@ All endpoints are mounted under `/api/v1` and require a Bearer JWT (`Authorizati
 | POST | `/api/v1/amenities/bookings` | Create Booking |
 | POST | `/api/v1/amenities/bookings/{booking_id}/decision` | Decide Booking |
 | GET | `/api/v1/amenities/{amenity_id}/slots` | Get Occupied Slots |
+
+## audit
+
+| Method | Path | Summary |
+|---|---|---|
+| GET | `/api/v1/audit-logs` | List Society Audit Logs |
+| GET | `/api/v1/audit-logs/platform` | List Platform Audit Logs |
 
 ## auth
 

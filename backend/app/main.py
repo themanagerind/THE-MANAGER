@@ -32,11 +32,13 @@ from app.api.v1.societies import router as societies_router
 from app.api.v1.staff import router as staff_router
 from app.api.v1.subadmins import router as subadmins_router
 from app.api.v1.team import router as team_router
+from app.api.v1.audit import router as audit_router
 from app.api.v1.uploads import router as uploads_router
 from app.api.v1.users import router as users_router
 from app.api.v1.visitors import router as visitors_router
 from app.api.v1.wallet_redemptions import router as wallet_redemptions_router
 from app.api.v1.showcase_prefill import router as showcase_prefill_router
+from app.core.audit import AuditMiddleware
 from app.core.config import get_settings
 from app.core.db import get_db
 from app.core.redis_client import get_redis
@@ -70,7 +72,27 @@ app.add_middleware(
 # configured there), so this never affects local runs or the test client's
 # `Host: test` requests.
 _allowed_hosts = ["*"] if _cors_origins == ["*"] else [urlparse(o).hostname or o for o in _cors_origins]
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=_allowed_hosts)
+
+# Health checks skip the Host check: an AWS load balancer (and ECS/Docker)
+# probes the container by its IP address, so the Host header is that IP,
+# never the app's domain — with the check on, every probe got 400 and the
+# target was marked unhealthy. The two health endpoints return only a
+# status, so there is nothing for a forged Host to abuse there.
+_HEALTH_PATHS = {"/health", "/health/ready"}
+
+
+class _TrustedHostExceptHealth(TrustedHostMiddleware):
+    async def __call__(self, scope, receive, send) -> None:
+        if scope["type"] == "http" and scope["path"] in _HEALTH_PATHS:
+            await self.app(scope, receive, send)
+            return
+        await super().__call__(scope, receive, send)
+
+
+app.add_middleware(_TrustedHostExceptHealth, allowed_hosts=_allowed_hosts)
+
+# Audit trail for sensitive actions and every 403 (app/core/audit.py).
+app.add_middleware(AuditMiddleware)
 
 # Pure-JSON API hardening headers — defense-in-depth, not a response to any
 # known exploit here. Content-Security-Policy is skipped on /docs, /redoc,
@@ -114,6 +136,7 @@ app.include_router(notifications_router, prefix="/api/v1")
 app.include_router(wallet_redemptions_router, prefix="/api/v1")
 app.include_router(showcase_prefill_router, prefix="/api/v1")
 app.include_router(team_router, prefix="/api/v1")
+app.include_router(audit_router, prefix="/api/v1")
 
 # Audit fix: uploaded payment-proof files used to be served by a public
 # StaticFiles mount here with no authentication at all. Files are now only

@@ -21,7 +21,8 @@
     "expenseBills": "खर्च बिल",
     "accounts": "खाते",
     "wallet": "वॉलेट",
-    "myTodos": "मेरे कार्य"
+    "myTodos": "मेरे कार्य",
+    "auditLog": "ऑडिट लॉग"
   },
   "common": {
     "myProfile": "मेरी प्रोफ़ाइल",
