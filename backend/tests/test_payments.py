@@ -805,7 +805,14 @@ async def test_payment_submission_folds_in_accrued_penalty(
     assert body["status"] == "PAID"
 
     wallet = (await db_session.execute(select(Wallet).where(Wallet.resident_id == resident.id))).scalar_one()
-    assert float(wallet.balance) == 2300.0  # full total credited, not just the base amount
+    # Points for the bill only — the late penalty earns none (user-requested:
+    # paying late used to earn more points than paying on time)...
+    assert float(wallet.balance) == 2000.0
+    # ...while the society's ledger still records the full 2300 as income.
+    income = (
+        await db_session.execute(select(AccountEntry).where(AccountEntry.related_payment_id == uuid.UUID(body["id"])))
+    ).scalar_one()
+    assert float(income.amount) == 2300.0
 
     # The PAID bill keeps showing the penalty that was actually collected
     # (it used to drop to 0 once the due stopped being PENDING).
@@ -1321,3 +1328,47 @@ async def test_failed_payment_decision_sends_no_notification(
     )
     assert again.status_code == 409
     assert [n["type"] for n in await _resident_notes(client, headers)] == ["PAYMENT_APPROVED"]
+
+
+async def test_correction_moves_wallet_by_points_not_penalty(
+    client: AsyncClient, db_session: AsyncSession, two_societies_with_admins
+):
+    """A paid bill of 2000 + 300 penalty earned 2000 points. Correcting the
+    payment to 2200 (bill part now 1900) takes 100 points back and posts a
+    -100 ledger adjustment; correcting below the penalty leaves 0 points,
+    never negative."""
+    society_id = two_societies_with_admins["a"]["society_id"]
+    admin_id = two_societies_with_admins["a"]["admin_id"]
+    prop, resident = await _seed_resident_with_property(db_session, society_id)
+    due = await _seed_due(
+        db_session, society_id, prop.id, amount=2000.0, due_date=date.today() - timedelta(days=3),
+        penalty_enabled=True, penalty_per_day=100.0,
+    )
+    headers = auth_headers(resident.id, society_id, Role.RESIDENT, [Role.RESIDENT])
+    resp = await client.post(
+        "/api/v1/payments",
+        json={"maintenance_due_id": str(due.id), "payment_method": "MOCK_ONLINE", "idempotency_key": str(uuid.uuid4())},
+        headers=headers,
+    )
+    payment_id = resp.json()["id"]
+    admin_headers = auth_headers(admin_id, society_id, Role.ADMIN, [Role.ADMIN])
+
+    async def balance() -> float:
+        resp = await client.get("/api/v1/payments/wallet/me", headers=headers)
+        return float(resp.json()["balance"])
+
+    assert await balance() == 2000.0
+    resp = await client.post(
+        f"/api/v1/payments/{payment_id}/correct", json={"new_amount": 2200, "reason": "Paid less in cash"},
+        headers=admin_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert resp.json()["difference"] == -100.0
+    assert await balance() == 1900.0
+
+    resp = await client.post(
+        f"/api/v1/payments/{payment_id}/correct", json={"new_amount": 250, "reason": "Only the fine was paid"},
+        headers=admin_headers,
+    )
+    assert resp.status_code == 200, resp.text
+    assert await balance() == 0.0

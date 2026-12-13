@@ -22,7 +22,11 @@ async def finalize_paid(
         payment.approved_at = datetime.now(timezone.utc)
         payment.approved_by = approved_by
 
-    await wallet_service.credit_maintenance_payment(db, payment.resident_id, payment.id, float(payment.amount))
+    # Points for the bill only, not its late penalty; the ledger below
+    # still records the full amount as income.
+    await wallet_service.credit_maintenance_payment(
+        db, payment.resident_id, payment.id, wallet_service.points_for_payment(payment.amount, payment.penalty_amount)
+    )
     await ledger_service.post_maintenance_income(
         db, payment.society_id, payment.id, float(payment.amount), created_by=approved_by or payment.resident_id
     )

@@ -44,8 +44,14 @@ async def correct_payment(
 
     # This raises 409 (and never persists) if it would go negative —
     # wallet_service.apply_adjustment enforces this.
+    # The wallet moves by the change in points (bill part only — the
+    # penalty recorded at payment time earns none), the ledger by the full
+    # difference.
+    points_difference = wallet_service.points_for_payment(
+        new_amount, payment.penalty_amount
+    ) - wallet_service.points_for_payment(old_amount, payment.penalty_amount)
     wallet_txn = await wallet_service.apply_adjustment(
-        db, payment.resident_id, difference, description=f"Correction on payment {payment.id}"
+        db, payment.resident_id, points_difference, description=f"Correction on payment {payment.id}"
     )
     ledger_entry = await ledger_service.post_adjustment(
         db, society_id, difference, description=f"Correction on payment {payment.id}", created_by=corrector.user_id
