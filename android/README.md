@@ -103,3 +103,26 @@ This cannot be done against `localhost` or a staging IP with no real domain.
 Any change to `frontend/vite.config.ts`'s PWA `manifest` block (app name,
 theme color, icons) should be mirrored into `twa-manifest.json` here, or
 simply re-run step 2 above to regenerate it from the live site.
+
+---
+
+## UPDATE: Capacitor build (works without a domain)
+
+The TWA route above needs a live HTTPS domain. Until then, the Android app is
+built with **Capacitor**: the same React build is bundled inside the APK
+(`frontend/android/` is the generated Android Studio project,
+`frontend/capacitor.config.ts` its config). Package ID: `com.themanager.society`.
+
+Prereqs: JDK 21, Android Studio (SDK platform 37 + build-tools).
+
+```powershell
+cd frontend
+$env:VITE_API_BASE_URL = "https://<your-aws-api-host>/api/v1"   # baked into the app
+npm run android:sync          # vite build + copy into the Android project
+cd android
+.\gradlew.bat assembleDebug   # -> app\build\outputs\apk\debug\app-debug.apk
+```
+
+Backend: add the app's origin to `CORS_ORIGINS` (Capacitor serves from
+`https://localhost`). The API must be HTTPS (cleartext is disabled).
+For a Play Store release use `bundleRelease` with your own keystore.
