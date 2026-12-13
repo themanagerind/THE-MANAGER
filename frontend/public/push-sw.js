@@ -74,7 +74,11 @@ self.addEventListener("notificationclick", (event) => {
   // Plain tap (no action button) — focus an existing tab if one's open,
   // otherwise open a new one, landing on a page relevant to this push.
   const targetPath =
-    data.type === "WALK_IN_VISITOR" || data.type === "VISITOR_ENTERED" ? "/resident/visitors" : "/";
+    data.type === "WALK_IN_VISITOR" || data.type === "VISITOR_ENTERED"
+      ? "/resident/visitors"
+      : data.type === "PAYMENT_APPROVED" || data.type === "PAYMENT_REJECTED"
+        ? "/resident/dues"
+        : "/";
 
   event.waitUntil(
     (async () => {

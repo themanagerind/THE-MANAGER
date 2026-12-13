@@ -8,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert as pg_insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.rate_limit import enforce_rate_limit
 from app.models.accounts import AccountEntry
 from app.models.enums import (
@@ -192,7 +193,7 @@ def compute_penalty(due: MaintenanceDue, as_of: date | None = None) -> float:
         return 0.0
     if due.status != MaintenanceDueStatus.PENDING:
         return 0.0
-    today = as_of or date.today()
+    today = as_of or clock.today_ist()
     days_overdue = (today - due.due_date).days
     if days_overdue <= 0:
         return 0.0

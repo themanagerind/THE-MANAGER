@@ -7,12 +7,13 @@ hiding it in the UI.
 """
 import uuid
 from collections import defaultdict
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import extract, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.accounts import AccountEntry, ResidentReportSettings
 from app.models.enums import EntryType, MaintenanceDueStatus, Role
 from app.models.governance import ExpenseBill
@@ -79,7 +80,7 @@ async def outstanding_report(db: AsyncSession, society_id: uuid.UUID) -> Outstan
     """Every house with unpaid maintenance, grouped per house, biggest
     amount first. Pending amount = unpaid dues + penalty accrued so far on
     the overdue ones (same penalty rule as everywhere else)."""
-    today = date.today()
+    today = clock.today_ist()
     dues = (
         await db.execute(
             select(MaintenanceDue).where(
@@ -139,7 +140,7 @@ async def outstanding_report(db: AsyncSession, society_id: uuid.UUID) -> Outstan
 def parse_month(month: str | None) -> tuple[int, int]:
     """'YYYY-MM' (already pattern-checked by the route) or the current month."""
     if month is None:
-        today = date.today()
+        today = clock.today_ist()
         return today.year, today.month
     year, mon = month.split("-")
     return int(year), int(mon)

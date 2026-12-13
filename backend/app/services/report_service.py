@@ -1,11 +1,11 @@
 """Report service — Reports feature (v1.5). Read-only aggregates for the
 Admin/Sub-admin/Resident dashboards' Reports section."""
 import uuid
-from datetime import date
 
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.enums import ComplaintStatus, MaintenanceDueStatus, Role, TodoStatus, UserStatus
 from app.models.identity import PropertyResident, User, UserRole
 from app.models.operations import Complaint, ComplaintAssignment, ComplaintRating, ManagerTodo
@@ -34,7 +34,7 @@ async def _resident_property_ids(db: AsyncSession, society_id: uuid.UUID, reside
 
 
 async def _summarize_dues(db: AsyncSession, dues: list[MaintenanceDue]) -> MaintenanceSummaryOut:
-    today = date.today()
+    today = clock.today_ist()
     total_billed = sum(float(d.amount) for d in dues)
     base_collected = sum(float(d.amount) for d in dues if d.status == MaintenanceDueStatus.PAID)
     penalty_collected = sum((await paid_penalties(db, dues)).values())

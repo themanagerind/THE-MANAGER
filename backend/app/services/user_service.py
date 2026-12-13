@@ -6,12 +6,13 @@ which dashboard they're viewing it from), so this lives in its own small
 module rather than duplicated per-role.
 """
 import uuid
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.enums import Role, UserStatus
 from app.models.identity import PropertyResident, User, UserRole
 from app.schemas.user import ProfileUpdateIn
@@ -110,7 +111,7 @@ async def delete_own_account(db: AsyncSession, user_id: uuid.UUID) -> None:
     await db.execute(
         update(PropertyResident)
         .where(PropertyResident.resident_id == user_id, PropertyResident.is_active.is_(True))
-        .values(is_active=False, end_date=date.today())
+        .values(is_active=False, end_date=clock.today_ist())
     )
     await db.execute(
         update(UserRole)

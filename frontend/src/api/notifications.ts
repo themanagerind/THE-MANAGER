@@ -16,7 +16,9 @@ export type ResidentNotificationType =
   | "COMPLAINT_STATUS_CHANGED"
   | "AMENITY_BOOKING_DECIDED"
   | "EXPENSE_BILL_DECIDED"
-  | "MANAGER_LOGIN_REQUEST";
+  | "MANAGER_LOGIN_REQUEST"
+  | "PAYMENT_APPROVED"
+  | "PAYMENT_REJECTED";
 
 export interface ResidentNotificationOut {
   id: string;

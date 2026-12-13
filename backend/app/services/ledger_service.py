@@ -3,10 +3,10 @@ Ledger service — Section 13.0/13.2/13.3 (2-column Income/Expense ledger),
 Section 49.10 (Adjustment entries always Income-side under current scope).
 """
 import uuid
-from datetime import date, datetime, timezone
 
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.accounts import AccountEntry
 from app.models.enums import EntrySource, EntryType
 
@@ -22,7 +22,7 @@ async def post_maintenance_income(
         source=EntrySource.MAINTENANCE_PAYMENT,
         title="Maintenance payment received",
         amount=amount,
-        entry_date=date.today(),
+        entry_date=clock.today_ist(),
         related_payment_id=payment_id,
         created_by=created_by,
     )
@@ -48,7 +48,7 @@ async def post_vacant_due_settlement(
         title="Maintenance payment received (vacant property, settled manually)",
         description=description,
         amount=amount,
-        entry_date=date.today(),
+        entry_date=clock.today_ist(),
         related_maintenance_due_id=due_id,
         created_by=created_by,
     )
@@ -69,7 +69,7 @@ async def post_adjustment(
         title="Payment correction adjustment",
         description=description,
         amount=difference,
-        entry_date=date.today(),
+        entry_date=clock.today_ist(),
         created_by=created_by,
     )
     db.add(entry)

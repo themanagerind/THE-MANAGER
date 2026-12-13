@@ -1,11 +1,12 @@
 """Manager To-Do service — Section 16."""
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.models.enums import Role, TodoStatus
 from app.models.operations import ManagerDailyTask, ManagerTodo, TaskSuggestion
 from app.schemas.manager_todo import ManagerDailyTaskOut
@@ -161,7 +162,7 @@ async def _ensure_todays_todos_generated(db: AsyncSession, society_id: uuid.UUID
     if not daily_tasks:
         return
 
-    today = date.today()
+    today = clock.today_ist()
     already_today = (
         await db.execute(
             select(ManagerTodo.task_suggestion_id).where(

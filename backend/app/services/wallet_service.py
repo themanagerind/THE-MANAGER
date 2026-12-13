@@ -44,6 +44,15 @@ async def get_or_create_wallet(db: AsyncSession, resident_id: uuid.UUID, *, lock
     return wallet
 
 
+def points_for_payment(amount: float, penalty_amount: float | None) -> float:
+    """Wallet points a maintenance payment earns: the bill itself, not
+    the late-payment penalty folded into it (user-requested, business test
+    finding — paying late used to earn MORE points than paying on time).
+    The penalty is still society income in the ledger; it just earns no
+    points. Never negative."""
+    return max(0.0, float(amount) - float(penalty_amount or 0))
+
+
 async def credit_maintenance_payment(
     db: AsyncSession, resident_id: uuid.UUID, payment_id: uuid.UUID, amount: float
 ) -> WalletTransaction:

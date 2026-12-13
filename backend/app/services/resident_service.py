@@ -14,13 +14,14 @@ a trigger/service rule, not a plain CHECK since it's cross-row):
   decides at approval time instead of the system guessing upfront.
 """
 import uuid
-from datetime import date, datetime, timezone
+from datetime import datetime, timezone
 
 from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core import clock
 from app.core.redis_client import get_redis
 from app.models.enums import RelationshipType, Role, RoleRequestStatus, SocietyStatus, UserStatus
 from app.models.identity import (
@@ -126,7 +127,7 @@ async def signup_resident(db: AsyncSession, body: ResidentSignupIn) -> User:
             resident_id=resident.id,
             relationship_type=body.relationship_type,
             is_active=True,
-            start_date=date.today(),
+            start_date=clock.today_ist(),
             created_at=datetime.now(timezone.utc),
         )
     )
@@ -312,7 +313,7 @@ async def link_resident_to_property(
         resident_id=body.resident_id,
         relationship_type=body.relationship_type,
         is_active=True,
-        start_date=body.start_date or date.today(),
+        start_date=body.start_date or clock.today_ist(),
         created_at=datetime.now(timezone.utc),
     )
     db.add(link)
@@ -371,7 +372,7 @@ async def link_admin_as_resident(
         resident_id=admin_user_id,
         relationship_type=body.relationship_type,
         is_active=True,
-        start_date=date.today(),
+        start_date=clock.today_ist(),
         created_at=datetime.now(timezone.utc),
     )
     db.add(link)
@@ -426,7 +427,7 @@ async def unlink_resident_from_property(
             )
 
     link.is_active = False
-    link.end_date = date.today()
+    link.end_date = clock.today_ist()
     await db.commit()
     await db.refresh(link)
     return link
@@ -647,7 +648,7 @@ async def decide_property_link_request(
                 resident_id=req.resident_id,
                 relationship_type=req.relationship_type,
                 is_active=True,
-                start_date=date.today(),
+                start_date=clock.today_ist(),
                 created_at=datetime.now(timezone.utc),
             )
         )
