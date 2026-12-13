@@ -21,7 +21,8 @@
     "expenseBills": "Expense Bills",
     "accounts": "Accounts",
     "wallet": "Wallet",
-    "myTodos": "My To-Dos"
+    "myTodos": "My To-Dos",
+    "auditLog": "Audit Log"
   },
   "common": {
     "myProfile": "My Profile",

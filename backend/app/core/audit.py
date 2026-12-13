@@ -143,6 +143,14 @@ SPECS: dict[tuple[str, str], Spec] = dict([
 ])
 
 
+def _plain_request(method: str, path_template: str) -> str:
+    """'GET /api/v1/staff/{user_id}/devices' -> 'open staff devices' —
+    readable for a person scanning the log."""
+    words = [part.replace("-", " ") for part in path_template.removeprefix(API).split("/") if part and not part.startswith("{")]
+    verb = {"GET": "open", "POST": "do", "PUT": "change", "PATCH": "change", "DELETE": "delete"}.get(method, method.lower())
+    return f"{verb} {' '.join(words) or 'this page'}"
+
+
 def mask_mobile(value: object) -> str | None:
     digits = "".join(ch for ch in str(value or "") if ch.isdigit())
     return f"******{digits[-4:]}" if len(digits) >= 4 else None
@@ -272,8 +280,10 @@ async def _write(scope: dict, status: int, request_chunks: list[bytes], response
         summary = "Login failed: wrong or expired OTP"
     elif status == 429:
         summary = f"Blocked (too many attempts): {spec.summary}"
+    elif spec:
+        summary = f"Blocked (no permission): {spec.summary}"
     else:
-        summary = f"Blocked (no permission): {spec.summary}" if spec else f"Blocked (no permission): {method} {path_template}"
+        summary = f"Blocked (no permission): tried to {_plain_request(method, path_template)}"
 
     async with AsyncSessionLocal() as db:
         if society_id is None and outcome == "FAILED" and request.get("mobile"):

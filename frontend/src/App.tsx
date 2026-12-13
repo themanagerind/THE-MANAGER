@@ -50,6 +50,7 @@ import { SubAdminExpenseBills } from "@/pages/subadmin/ExpenseBills";
 import { SubAdminReports } from "@/pages/subadmin/Reports";
 import { GuardVisitors } from "@/pages/guard/Visitors";
 import { Profile } from "@/pages/Profile";
+import { AdminAuditLog, PlatformAuditLog } from "@/pages/shared/AuditLog";
 
 function RoleHomeRedirect() {
   const { activeRole } = useAuth();
@@ -91,6 +92,7 @@ export function App() {
             <Route path="/platform/reports" element={<PlatformReports />} />
             <Route path="/platform/suspended-societies" element={<SuspendedSocieties />} />
             <Route path="/platform/change-admin" element={<ChangeAdmin />} />
+            <Route path="/platform/audit-log" element={<PlatformAuditLog />} />
           </Route>
 
           <Route element={<ProtectedRoute allow={["ADMIN"]} />}>
@@ -109,6 +111,7 @@ export function App() {
             <Route path="/admin/expense-bills" element={<AdminExpenseBills />} />
             <Route path="/admin/accounts" element={<AdminAccounts />} />
             <Route path="/admin/reports" element={<AdminReports />} />
+            <Route path="/admin/audit-log" element={<AdminAuditLog />} />
           </Route>
 
           <Route element={<ProtectedRoute allow={["SUB_ADMIN"]} />}>

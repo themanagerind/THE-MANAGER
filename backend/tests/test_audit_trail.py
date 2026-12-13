@@ -86,6 +86,7 @@ async def test_every_403_is_recorded_once_a_minute_per_person_and_route(client: 
     rows = await _rows(db_session, actor_user_id=s["resident"].id, outcome="DENIED")
     assert len(rows) == 1
     assert rows[0].action == "access.denied" and rows[0].society_id == s["society"].id
+    assert rows[0].summary == "Blocked (no permission): tried to open staff login requests"
     assert "Requires one of" in rows[0].details["refused_because"]
 
     # A refused sensitive action carries its own name.

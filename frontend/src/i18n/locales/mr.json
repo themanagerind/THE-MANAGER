@@ -21,7 +21,8 @@
     "expenseBills": "खर्च बिल",
     "accounts": "खाती",
     "wallet": "वॉलेट",
-    "myTodos": "माझी कामे"
+    "myTodos": "माझी कामे",
+    "auditLog": "ऑडिट लॉग"
   },
   "common": {
     "myProfile": "माझी प्रोफाइल",

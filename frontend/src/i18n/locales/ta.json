@@ -21,7 +21,8 @@
     "expenseBills": "செலவு பில்",
     "accounts": "கணக்குகள்",
     "wallet": "வாலட்",
-    "myTodos": "எனது பணிகள்"
+    "myTodos": "எனது பணிகள்",
+    "auditLog": "தணிக்கை பதிவு"
   },
   "common": {
     "myProfile": "எனது சுயவிவரம்",
